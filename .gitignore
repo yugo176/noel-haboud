@@ -1,0 +1,7 @@
+node_modules
+dist
+.tmp
+sources
+.vercel
+.env*
+*.blend1

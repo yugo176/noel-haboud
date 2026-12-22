@@ -1,0 +1,94 @@
+import * as T from 'three';
+import { mesh, U } from '../render/shared';
+import { loadTree, type TreeFile } from './data';
+import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, goldMaterial, PALETTES, starGeometry, wireGeometry } from './decor';
+import { lightVolume } from './lightVolume';
+import { needleGeometry, needleMaterials } from './needles';
+import { snowGeometry, snowMaterials } from './snow';
+import { ribbonGeometry, trunkGeometry, woodMaterials } from './wood';
+
+export interface TreeOptions {
+  /** Nombre d'aiguilles du vrai sapin, puis de son reflet. */
+  needles: number;
+  mirrorNeedles: number;
+  shadow: number;
+}
+
+/** Le sapin, sa neige, ses décorations, et leur double sous la glace. */
+export class Tree {
+  readonly real = new T.Group();
+  readonly mirror = new T.Group();
+  readonly shadow = new T.Scene();
+  readonly file: TreeFile;
+  readonly needles: T.Mesh;
+  readonly snow: T.Mesh;
+
+  static async load(url: string, options: TreeOptions, onProgress?: (part: number) => void) {
+    return new Tree(await loadTree(url, onProgress), options);
+  }
+
+  private constructor(file: TreeFile, options: TreeOptions) {
+    this.file = file;
+    const count = Math.min(options.needles, file.needleMisc.length / 5);
+    U.uL.value = lightVolume(file, file.bulbs, count);
+
+    const leaf = needleMaterials(file);
+    const wood = woodMaterials();
+    const frost = snowMaterials(file);
+    const ball = baubleMaterials();
+    const gNeedles = needleGeometry(file, count);
+    const gFew = needleGeometry(file, Math.min(options.mirrorNeedles, count));
+    const gRibbon = ribbonGeometry(file);
+    const gTrunk = trunkGeometry(file);
+    const gWire = wireGeometry(file);
+    const gSnow = snowGeometry(file);
+    const gBulb = bulbGeometry(file.bulbs);
+    const gBall = baubleGeometry(file.baubles, PALETTES[0]!, file.bulbs);
+    const gCap = capGeometry(file.baubles);
+    const gStar = starGeometry(file.height);
+
+    this.needles = mesh(gNeedles, leaf.main, 3);
+    this.snow = mesh(gSnow, frost.main, 1);
+    this.real.add(
+      this.snow,
+      mesh(gBall, ball.main, 2),
+      mesh(gCap, goldMaterial('cap', false), 2),
+      mesh(gStar, goldMaterial('star', false), 2),
+      mesh(gBulb, bulbMaterial(false), 2),
+      mesh(gTrunk, wood.trunk, 2),
+      this.needles,
+      mesh(gRibbon, wood.ribbon, 4),
+      mesh(gWire, wood.ribbon, 4),
+    );
+    this.mirror.add(
+      mesh(gBall, ball.mirror, 2),
+      mesh(gStar, goldMaterial('star', true), 2),
+      mesh(gBulb, bulbMaterial(true), 2),
+      mesh(gTrunk, wood.trunkMirror, 2),
+      mesh(gFew, leaf.mirror, 3),
+    );
+    this.shadow.add(mesh(gNeedles, leaf.depth), mesh(gSnow, frost.depth));
+  }
+
+  /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */
+  bakeShadow(r: T.WebGLRenderer, size: number) {
+    const target = new T.WebGLRenderTarget(size, size, { depthTexture: new T.DepthTexture(size, size, T.UnsignedIntType), minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+    const cam = new T.OrthographicCamera(-1.9, 1.9, 1.9, -1.9, 0.1, 12);
+    cam.position.copy(U.uMoonL.value).multiplyScalar(6).add(new T.Vector3(0, 1.35, 0));
+    cam.lookAt(0, 1.35, 0);
+    cam.updateMatrixWorld();
+    U.uM.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const eye = U.uEye.value.clone();
+    const vp = U.uVP.value.clone();
+    U.uEye.value.copy(cam.position);
+    U.uVP.value.copy(U.uM.value);
+    U.uSh.value = null;
+    r.setRenderTarget(target);
+    r.setClearColor(0, 1);
+    r.clear(true, true, false);
+    r.render(this.shadow, cam);
+    U.uEye.value.copy(eye);
+    U.uVP.value.copy(vp);
+    U.uSh.value = target.depthTexture;
+  }
+}
