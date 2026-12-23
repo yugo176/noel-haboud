@@ -157,9 +157,12 @@ export class World {
   /** Ce que la glace réfléchit au loin, puis le givre et la neige posés dessus. */
   readonly under = new T.Scene();
   readonly ice = new T.Scene();
+  /** Dessin du lac : fissures, neige et givre. */
+  readonly pattern: T.Texture;
 
   constructor(r: T.WebGLRenderer, layers: Layer[], iceSize: number) {
-    const ice = { uIce: { value: bakeIce(r, iceSize) } };
+    this.pattern = bakeIce(r, iceSize);
+    const ice = { uIce: { value: this.pattern } };
     const blend = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
     const both = { side: T.DoubleSide } as const;
     const shape = 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(position); }';
@@ -244,13 +247,13 @@ void main(){ float a=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5).b; if(a<.02||a<dit
       fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; ${NOISE}${TURN}${LIGHT}${POOL}${MIST}${HALO}
 void main(){ vec2 uv=vP.xz/${ICE.toFixed(1)}+.5; vec4 b=texture(uIce,uv); vec3 V=uEye-vP; float dist=length(V); V/=dist;
   // Elles s'effacent par endroits, sans jamais se couper en pointillés.
-  float w=max(.0060,.0016+.00085*dist),k=0.; if(min(b.r,b.g)<.35){ float some=n2(turned(vP.xz)*.8+3.); k=(1.-smoothstep(.1*w,w,b.r*.12-.0022))*.44*smoothstep(.06,.55,some)+(1.-smoothstep(.1*w,w,b.g*.12-.0022))*.15*smoothstep(.48,.80,some); }
+  float w=max(.0062,.0008+.00085*dist),k=0.; if(min(b.r,b.g)<.35){ float some=n2(turned(vP.xz)*.8+3.); vec2 m=max(vec2(0.),b.rg*.12-.0050); k=(1.-smoothstep(0.,w,m.x))*.44*smoothstep(.06,.55,some)+(1.-smoothstep(0.,w,m.y))*.15*smoothstep(.48,.80,some); }
   // Les fissures plongent dans l'épaisseur : on les relit un peu plus bas, le long du regard.
   vec2 gx=dFdx(uv),gy=dFdy(uv); float deep=0.; if(b.r<.8) deep=1.-smoothstep(.003,.030,textureGrad(uIce,uv-V.xz/max(V.y+.35,.2)*${(0.028 / ICE).toFixed(6)},gx,gy).r*.12);
   float near=min(1.,halo(vP,vec3(-V.x,V.y,-V.z)).r*15.);
-  // De près, le givre se résout en grains ; devant le reflet, il s'efface.
-  float grit=.5; if(dist<8.&&b.a>.01){ vec2 q=mat2(.76,.65,-.65,.76)*vP.xz; q+=.03*vec2(n2(q*17.),n2(q*17.+9.)); grit=.55*n2(q*74.)+.45*n2(q.yx*171.+5.); }
-  float fog=b.a*.30*mix(1.,.25+1.5*smoothstep(.30,.72,grit),smoothstep(8.,3.,dist))*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
+  // De près, le givre se résout en fines aiguilles couchées dans deux sens ; devant le reflet, il s'efface.
+  float grit=.5; if(dist<8.&&b.a>.01){ vec2 q=vP.xz; float side=smoothstep(.36,.64,n2(q*11.)); grit=mix(n2(vec2(dot(q,vec2(.80,.60))*57.,dot(q,vec2(-.60,.80))*270.)),n2(vec2(dot(q,vec2(.34,-.94))*57.+7.,dot(q,vec2(.94,.34))*270.)),side); }
+  float fog=b.a*.30*mix(1.,.50+.95*smoothstep(.20,.86,grit),smoothstep(8.,3.,dist))*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
   float sh=moonVis(vP+vec3(0,.004,0),uJ2); vec3 S=vec3(.80,.85,.92)*(uAmb*.93+uMoonC*.36*sh+uMoonC*vec3(.05,.09,.16)*(.35+.65*sh))*.42;
   // Devant le reflet allumé, fissures et givre prennent sa lumière.
   vec3 up=vec3(1.,.52,.16)*(k*1.35+deep*.16+fog*.45)*near*near*.62; S*=1.-.80*near;

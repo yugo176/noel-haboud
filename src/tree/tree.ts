@@ -95,8 +95,10 @@ export class Tree {
       m.geometry.setDrawRange(0, Math.floor((m.geometry.index!.count * (i ? Math.min(1, part * 1.3) : part)) / 3) * 3);
     });
     this.leaf.main.uniforms.uFat!.value = light ? 1.5 / Math.pow(part, 0.7) : 1.15;
-    this.leaf.main.uniforms.uCull!.value = this.leaf.mirror.uniforms.uCull!.value = light ? -0.18 : -9;
-    this.leaf.mirror.uniforms.uFat!.value = light ? 3.6 / Math.pow(Math.min(1, part * 1.3), 0.7) : 3.1;
+    this.leaf.main.uniforms.uCull!.value = light ? -0.18 : -9;
+    // Le reflet n'a ni neige ni aiguilles serrées : on en garde plus loin derrière, sinon la nuit se voit à travers.
+    this.leaf.mirror.uniforms.uCull!.value = light ? -0.5 : -9;
+    this.leaf.mirror.uniforms.uFat!.value = light ? 4.1 / Math.pow(Math.min(1, part * 1.3), 0.7) : 3.1;
   }
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */

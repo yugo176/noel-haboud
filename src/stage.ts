@@ -3,16 +3,18 @@ import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
 import { M, U } from './render/shared';
 import { Flakes } from './scene/flakes';
-import { FRAMES, opening, Orbit } from './scene/orbit';
+import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
 import { World } from './scene/world';
 import { get, on, set } from './state';
 import { Crack } from './story/crack';
 import { Story } from './story/story';
+import { Sparkle } from './tree/sparkle';
 import { Tree } from './tree/tree';
 import { gestures } from './ui/pointer';
 
 const STAR = 2.75; // hauteur de l'étoile
+const SWING = -0.4; // l'œil tourne un peu en remontant : on sent la profondeur
 
 /** Petite mémoire de l'onglet, muette si le navigateur la refuse. */
 const recall = (key: string) => {
@@ -39,7 +41,8 @@ export class Stage {
   readonly pipe: Pipeline;
   readonly story = new Story();
   readonly crack = new Crack();
-  readonly flakes = new Flakes(420);
+  readonly flakes = new Flakes(560);
+  sparkle!: Sparkle;
   tree!: Tree;
   world!: World;
   parts: T.Scene[][] = [];
@@ -82,6 +85,7 @@ export class Stage {
   async load(onProgress: (part: number) => void) {
     this.tree = await Tree.load('/models/sapin.bin', { needles: 118_000, mirrorNeedles: 41_000, shadow: 2048 }, onProgress);
     this.tree.bakeShadow(this.renderer, 2048);
+    this.sparkle = new Sparkle(this.tree.file.bulbs);
     const big = Math.min(4096, this.renderer.capabilities.maxTextureSize);
     this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
@@ -94,7 +98,8 @@ export class Stage {
     this.crack.aim(0, 3, 7);
     this.crack.draw(this.renderer, this.camera, this.pipe.depth, this.pipe.outW, this.pipe.outH, 0, 0.5, 0.5, [0.5, 1]);
     addEventListener('resize', () => {
-      if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
+      if (get('phase') === 'arrivee') this.orbit.glide(opening(this.aspect), 1);
+      else if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
     });
     this.listen();
@@ -163,13 +168,24 @@ export class Stage {
     this.pipe.accumulate(this.parts, this.camera, moving);
   }
 
+  /** On découvre d'abord le reflet qui brille sous la glace, puis l'œil remonte vers le vrai sapin, éteint. */
+  private arrive() {
+    const { orbit } = this;
+    const angle = orbit.angle;
+    Object.assign(orbit, reveal(this.aspect), { angle: angle + SWING });
+    this.pipe.restart();
+    orbit.glide({ ...opening(this.aspect), angle }, 6.5, 1.4);
+    set('phase', 'arrivee');
+  }
+
   start() {
     this.last = performance.now();
     if (recall('sapin-allume')) {
       remember('sapin-allume', '');
       this.story.resume();
       Object.assign(this.orbit, FRAMES.rest);
-    } else set('phase', 'ouverture');
+    } else if (this.calm.matches) set('phase', 'ouverture');
+    else this.arrive();
     const loop = (now: number) => {
       if (this.auto) this.step(now);
       requestAnimationFrame(loop);
@@ -189,6 +205,7 @@ export class Stage {
     this.fall += dt * this.story.snow * (this.calm.matches ? 0.35 : 1);
     this.wave = (this.wave + dt / 3.4) % 1;
     const moving = this.orbit.update(dt, this.aspect);
+    if (get('phase') === 'arrivee' && !this.orbit.gliding) set('phase', 'ouverture');
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
     // Avant de dessiner : un changement de taille efface l'écran.
@@ -229,9 +246,11 @@ export class Stage {
     const spot = this.spot();
     const calling = get('phase') === 'ouverture';
     if (calling) this.crack.invite(spot.x, spot.z);
+    this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
+    this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     this.flakes.material.uniforms.uFall!.value = this.fall;
-    this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front);
+    this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
   }
 
   /** Point du lac où l'on voit l'étoile du reflet : c'est là qu'on invite à poser le doigt. */
@@ -257,8 +276,10 @@ export class Stage {
     gestures(this.canvas, {
       press: (x, y) => {
         story.touch();
+        // Un geste pendant l'arrivée : on ne le fait pas attendre.
+        if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
         const on = this.touch(x, y);
-        if (!story.ready || (!on && get('phase') !== 'ouverture')) return;
+        if (!story.ready || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
         const p = on ?? this.spot();
         this.crack.aim(p.x, p.z, Math.floor(performance.now()));
         story.press();

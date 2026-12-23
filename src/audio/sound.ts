@@ -99,7 +99,7 @@ function plug(music: HTMLAudioElement) {
 
 /** Le son de la page : il suit l'histoire tout seul, et reste muet pour chaque fichier qui manque. */
 export class Sound {
-  // La musique est jouée au fil du téléchargement. Dépliée en mémoire, elle prendrait 90 Mo sur un téléphone, et il faudrait l'avoir reçue en entier.
+  // La musique est jouée au fil du téléchargement. Dépliée en mémoire, elle prendrait plus de 50 Mo sur un téléphone, et il faudrait l'avoir reçue en entier.
   private music = new Audio();
   private sounds = new Map<string, AudioBuffer>();
   private voices: Voice[] = [];

@@ -10,6 +10,11 @@ float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2
 float fb(vec2 p){ return .5*n2(p)+.27*n2(p*2.1+3.)+.15*n2(p*4.3+7.)+.08*n2(p*8.7); }
 `;
 
+/** Le front de lumière monte en spirale, comme la guirlande : il est en avance d'un côté du sapin, en retard de l'autre. */
+export const SPIRAL = /* glsl */ `
+float twist(vec3 p,vec3 eye){ vec2 f=normalize(eye.xz); return .11*asin(clamp(dot(p.xz,vec2(f.y,-f.x))/(.98*max(.12,1.-abs(p.y)/2.75)),-1.,1.)); }
+`;
+
 /** Volume qui contient l'arbre et ses lumières. */
 export const BOX = { lo: [-1.5, -0.1, -1.5] as const, size: [3, 3.2, 3] as const };
 

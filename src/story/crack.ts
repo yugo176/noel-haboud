@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { NOISE } from '../render/glsl';
 import { U } from '../render/shared';
 
 const GOLD = 'vec3(1.,.70,.32)';
@@ -38,6 +39,7 @@ export class Crack {
   private camera = new T.Camera();
   private line: T.Mesh;
   private ring: T.Mesh;
+  private wave: T.Mesh;
   private uniforms = {
     uCam: { value: new T.Matrix4() },
     uEye: U.uEye,
@@ -50,6 +52,9 @@ export class Crack {
     uPx: { value: 0.002 },
     uSpot: { value: new T.Vector3(0, 0, 3) },
     uRing: { value: new T.Vector2(0, 0) },
+    /** Onde dorée qui court dans les fissures du lac : rayon, puis force. */
+    uWave: { value: new T.Vector2(0, 0) },
+    uIce: { value: null as T.Texture | null },
   };
 
   constructor() {
@@ -72,7 +77,7 @@ export class Crack {
       vertexShader: `precision highp float; in vec3 aP; in vec3 aN; uniform mat4 uCam; uniform vec3 uEye; uniform float uPx; out vec2 q; out float vS; flat out float vK; out float vD;
 void main(){ q=vec2(aN.z,0.); vS=aP.z; vec3 w=vec3(aP.x,.004,aP.y); vD=length(uEye-w); vK=1.; w.xz+=aN.xy*.16; gl_Position=uCam*vec4(w,1.); }`,
       fragmentShader: `${head}in vec2 q; in float vS; flat in float vK; in float vD;
-void main(){ ${hidden} float d=abs(q.x)*.16,tip=uGrow-vS; if(tip<0.) discard; float thin=max(.0032,uPx*vD*.75);
+void main(){ ${hidden} float d=abs(q.x)*.16,tip=uGrow-vS; if(tip<0.) discard; float thin=max(.0036,uPx*vD*1.05);
   float near=exp(-tip*7.),core=smoothstep(thin*1.5,thin*.2,d),glow=.42*exp(-d*70.)+.17*exp(-d*20.); float a=uGold*(core*1.25+glow*(1.+1.4*near))*smoothstep(0.,.012,tip)*smoothstep(1.,.75,abs(q.x));
   o=vec4(${GOLD}*a+vec3(.5,.45,.35)*core*uGold*near,1.); }`,
     });
@@ -86,11 +91,35 @@ void main(){ ${hidden} float r=length(q); if(r>1.) discard; float w=uRing.x,y=(r
     const quad = new T.PlaneGeometry(2, 2);
     quad.rotateX(-Math.PI / 2);
     this.ring = new T.Mesh(quad, ring);
-    for (const m of [this.line, this.ring]) {
+    const wave = new T.RawShaderMaterial({
+      ...common,
+      // L'or recouvre le bleu au lieu de s'y ajouter : pas de reflet mauve.
+      blendEquation: T.AddEquation,
+      blendDst: T.OneMinusSrcAlphaFactor,
+      vertexShader: 'precision highp float; in vec3 position; uniform mat4 uCam; out vec2 q; void main(){ q=position.xz*15.; gl_Position=uCam*vec4(q.x,.004,q.y,1.); }',
+      fragmentShader: `${head}in vec2 q; uniform vec2 uWave; uniform vec3 uEye; uniform sampler2D uIce; ${NOISE}
+void main(){ float r=length(q),d=r-uWave.x; if(d>1.6||r>14.5) discard; ${hidden} vec4 b=texture(uIce,q/29.+.5);
+  // Même tracé que les fissures du lac, un peu plus large : le trait ne se coupe jamais.
+  float w=max(.0075,.0010+.0012*length(uEye-vec3(q.x,0.,q.y))); vec2 m=max(vec2(0.),b.rg*.12-.0050);
+  // L'or ne remplit pas tout : certaines fissures le gardent, d'autres le laissent passer.
+  float some=n2(q*.9+7.),big=mix(.30,1.,smoothstep(.15,.65,some)),fine=.50*smoothstep(.45,.80,some);
+  float line=big*(1.-smoothstep(0.,w,m.x))+fine*(1.-smoothstep(0.,w,m.y)),glow=big*exp(-m.x*34.)*.34+fine*exp(-m.y*46.)*.20;
+  float crest=exp(-d*d*1.5),trail=smoothstep(.6,-.8,d)*exp(d*.30);
+  float a=uWave.y*((line+glow)*(crest+.55*trail)+b.a*(.50*crest+.10*trail)+.05*crest)*smoothstep(1.1,2.4,r)*smoothstep(14.5,11.,r); a=min(a,1.3); o=vec4(${GOLD}*a,min(1.,a*.9)); }`,
+    });
+    this.wave = new T.Mesh(quad, wave);
+    for (const m of [this.line, this.ring, this.wave]) {
       m.frustumCulled = false;
       this.scene.add(m);
     }
-    this.line.visible = false;
+    this.line.visible = this.wave.visible = false;
+  }
+
+  /** Le lac répond à l'étoile : t secondes après son allumage, l'onde a parcouru ses fissures. */
+  answer(t: number, ice: T.Texture) {
+    this.wave.visible = t > 0 && t < 9;
+    this.uniforms.uIce.value = ice;
+    this.uniforms.uWave.value.set(1.1 + 4.3 * t, Math.min(1, t * 5) * Math.exp(-Math.max(0, t - 1.8) * 0.62));
   }
 
   /** Trace une nouvelle fissure depuis un point du lac jusqu'au bord de l'îlot. */
@@ -143,7 +172,7 @@ void main(){ ${hidden} float r=length(q); if(r>1.) discard; float w=uRing.x,y=(r
   draw(r: T.WebGLRenderer, camera: T.PerspectiveCamera, depth: T.Texture, w: number, h: number, time: number, grow: number, gold: number, ring: P) {
     this.line.visible = gold > 0.01 && grow > 0.001;
     this.ring.visible = ring[1] > 0.01;
-    if (!this.line.visible && !this.ring.visible) return;
+    if (!this.line.visible && !this.ring.visible && !this.wave.visible) return;
     const u = this.uniforms;
     u.uCam.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uDepth.value = depth;

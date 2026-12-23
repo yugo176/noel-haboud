@@ -15,7 +15,7 @@ export class Orbit {
   private wantZoom = 1;
   private drag = false;
   private last = '';
-  private path: { from: Frame; to: Partial<Frame>; t: number; time: number } | null = null;
+  private path: { from: Required<Frame>; to: Partial<Frame>; t: number; time: number } | null = null;
 
   constructor(readonly camera: T.PerspectiveCamera) {}
 
@@ -29,15 +29,21 @@ export class Orbit {
   }
 
   /** Glisse vers un autre cadrage, sans à-coup. */
-  glide(to: Partial<Frame>, time: number) {
-    this.path = { from: { target: this.target, tall: this.tall, wide: this.wide, height: this.height }, to, t: 0, time };
+  glide(to: Partial<Frame>, time: number, wait = 0) {
+    const { target, tall, wide, height, angle } = this;
+    this.path = { from: { target, tall, wide, height, angle }, to: { ...to }, t: time > 0 ? -wait / time : 0, time };
     if (time <= 0) this.follow(1);
+  }
+
+  get gliding() {
+    return !!this.path;
   }
 
   private follow(dt: number) {
     const p = this.path;
     if (!p) return;
     p.t = p.time > 0 ? Math.min(1, p.t + dt / p.time) : 1;
+    if (p.t <= 0) return;
     const k = p.t * p.t * p.t * (p.t * (p.t * 6 - 15) + 10);
     for (const key of Object.keys(p.to) as (keyof Frame)[]) this[key] = p.from[key] + (p.to[key]! - p.from[key]) * k;
     if (p.t >= 1) this.path = null;
@@ -50,7 +56,9 @@ export class Orbit {
   /** Avance d'une image. Renvoie vrai tant que la caméra bouge. */
   update(dt: number, aspect: number): boolean {
     this.follow(dt);
+    // Le visiteur prend la main : on lui laisse ce qu'il touche.
     if (this.lift && this.path) delete this.path.to.height;
+    if (this.spin && this.path) delete this.path.to.angle;
     this.angle -= this.spin;
     this.height = Math.max(0.22, Math.min(2.3, this.height + this.lift));
     if (this.drag) {
@@ -97,9 +105,13 @@ export interface Frame {
   tall: number;
   wide: number;
   height: number;
+  angle?: number;
 }
 
 export const FRAMES = {
+  /** Le reflet seul, qui brille sous la glace : la toute première image. */
+  reveal: { target: -1.62, tall: 1.78, wide: 0.9, height: 0.62 },
+  revealHigh: { target: -1.3, tall: 2.35, wide: 1.0, height: 0.66 },
   /** Le sapin éteint et tout son reflet. */
   opening: { target: -0.05, tall: 3.2, wide: 1.32, height: 0.9 },
   /** La même chose sur un écran en hauteur : le ciel reste libre pour le titre. */
@@ -112,3 +124,4 @@ export const FRAMES = {
 
 /** Cadrage d'ouverture selon la forme de l'écran. */
 export const opening = (aspect: number): Frame => (aspect < 0.85 ? FRAMES.openingHigh : FRAMES.opening);
+export const reveal = (aspect: number): Frame => (aspect < 0.85 ? FRAMES.revealHigh : FRAMES.reveal);

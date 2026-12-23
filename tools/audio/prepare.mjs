@@ -18,10 +18,10 @@ const SQUEEZE = 6; // décibels de crêtes qu'on accepte de raboter ; au-delà, 
 /** Pour chaque son : les mots à proposer, ceux qui le trahissent, le volume visé (LUFS), le débit, et les secondes gardées. */
 const KINDS = {
   musique: { hint: ['musique', 'music'], words: /musi(que|c)/, level: -16, rate: '160k' },
-  vent: { hint: ['vent', 'wind'], words: /\bvents?\b|wind(?!ow|ing)/, level: -30, rate: '96k', keep: 24 },
+  vent: { hint: ['vent', 'wind'], words: /\bvents?\b|wind(?!ow|ing| ?chime)/, level: -30, rate: '96k', keep: 24 },
   glace: { hint: ['glace', 'ice', 'crack'], words: /\bglace|\bice(?!land)|crack(?!l)|craqu/, level: -20, rate: '96k', keep: 1.5 },
   verre: { hint: ['verre', 'glass'], words: /verre|glass/, level: -20, rate: '96k', keep: 3.5 },
-  clochette: { hint: ['clochette', 'bell'], words: /cloch|bell(?![aeiouy])/, level: -20, rate: '96k', keep: 5 },
+  clochette: { hint: ['clochette', 'bell'], words: /cloch|chime|bell(?![aeiouy])/, level: -20, rate: '96k', keep: 5 },
 };
 const NAMES = Object.keys(KINDS);
 

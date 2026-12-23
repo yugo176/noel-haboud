@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { LEVELS } from './render/quality';
-import { FRAMES } from './scene/orbit';
+import { FRAMES, reveal } from './scene/orbit';
 import { get, set } from './state';
 import type { Sound } from './audio/sound';
 import type { Stage } from './stage';
@@ -27,6 +27,7 @@ export function install(stage: Stage, sound: Sound) {
     pipe.lit.uBelow.value.set(-9, depth);
     pipe.lit.uSpark.value = 0;
     stage.story.front = front;
+    stage.story.depth = depth;
     stage.time = stage.fall = 41.3;
     stage.resize();
     // Autre point de vue : l'image précédente ne doit pas transparaître.
@@ -69,8 +70,8 @@ export function install(stage: Stage, sound: Sound) {
       },
       /** Première image de la page, sans flocons ni onde : elle s'affiche pendant que le sapin se charge. */
       async poster() {
-        for (const [name, frame, w, h] of [['affiche-large', FRAMES.opening, 2016, 864], ['affiche-haute', FRAMES.openingHigh, 1088, 1280]] as const) {
-          look({ ...frame, front: -1 }, w, h);
+        for (const [name, w, h] of [['affiche-large', 2016, 864], ['affiche-haute', 1088, 1280]] as const) {
+          look({ ...reveal(w / h), front: -1, angle: -0.85 }, w, h);
           turn(96, false);
           pipe.glow(stage.camera);
           pipe.show(stage.time, stage.camera);

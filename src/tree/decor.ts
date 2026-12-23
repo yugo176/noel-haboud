@@ -28,8 +28,8 @@ void main(){ q=aQ; float d=length(uEye-aC); float r=uMir<0.?.0125:.0088, rp=max(
   vec3 V=(uEye-aC)/d, X=normalize(cross(vec3(0,1,0),V)), Y=cross(V,X); gl_Position=place(aC+(X*aQ.x+Y*aQ.y)*rp+V*.006); }`,
     fragment: /* glsl */ `
 in vec2 q; in float vF; uniform vec3 uWarm;
-void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.60,.26),vec3(1.,.88,.66),smoothstep(.8,.0,r));
-  put(vec3(.012,.013,.016),c*(uMir<0.?2.3:6.)*vF*(1.25-.6*r)); }`,
+void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.56,.22),vec3(1.,.80,.52),smoothstep(.8,.0,r));
+  put(vec3(.012,.013,.016),c*(uMir<0.?1.55:3.4)*vF*(1.25-.6*r)); }`,
   });
 }
 

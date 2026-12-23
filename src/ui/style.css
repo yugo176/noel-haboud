@@ -118,7 +118,7 @@ main {
   opacity: 0;
 }
 [data-pres] #titre,
-body:not([data-etape='chargement'], [data-etape='ouverture'], [data-etape='panne']) #titre {
+body:not([data-etape='chargement'], [data-etape='arrivee'], [data-etape='ouverture'], [data-etape='panne']) #titre {
   opacity: 0;
   transform: translateY(14px);
   filter: blur(8px);
@@ -212,6 +212,23 @@ button:hover {
   main::after {
     left: var(--marge);
     bottom: calc(env(safe-area-inset-bottom) + 28px);
+  }
+  /* Tant qu'on regarde sous la glace, le titre est posé dessus ; il rejoint le ciel quand l'œil remonte. */
+  :is([data-etape='chargement'], [data-etape='arrivee']) #titre {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 54px);
+  }
+  [data-etape='arrivee'] #titre {
+    animation: part 1.1s 2.6s both;
+  }
+  [data-etape='ouverture'] #titre {
+    animation: monte 1.6s var(--doux) both;
+  }
+}
+@keyframes part {
+  to {
+    opacity: 0;
+    filter: blur(8px);
   }
 }
 

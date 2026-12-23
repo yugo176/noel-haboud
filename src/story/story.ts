@@ -21,6 +21,8 @@ export class Story {
   spark = 0;
   flash = 0;
   snow = 1;
+  /** Secondes écoulées depuis l'étoile, ou rien avant elle : le lac lui répond. */
+  since = 0;
   /** Fissure : longueur et éclat. */
   grow = 0;
   gold = 0;
@@ -32,13 +34,15 @@ export class Story {
 
   /** Peut-on (re)jouer l'allumage ? Oui à l'ouverture, ou s'il s'est joué sans personne. */
   get ready() {
-    return get('phase') === 'ouverture' || (get('phase') === 'allume' && get('seul'));
+    const phase = get('phase');
+    return phase === 'arrivee' || phase === 'ouverture' || (phase === 'allume' && get('seul'));
   }
 
   press() {
     this.held = true;
     this.idle = 0;
     set('hatif', false);
+    if (get('phase') === 'arrivee') set('phase', 'ouverture');
     // Le sapin s'allumait seul : le visiteur prend la main.
     if (get('phase') === 'appel') set('seul', false);
     if (!this.ready) return;
@@ -123,7 +127,7 @@ export class Story {
       if (g >= 1 && get('seul')) this.release();
     } else if (phase === 'silence') {
       this.snow = Math.max(0, 1 - this.t * 5);
-      this.gold = Math.max(0.12, 1 - this.t * 1.6);
+      this.gold = Math.max(0.3, 1 - this.t * 1.6);
       this.front = -1;
       this.depth = -0.25;
       if (this.t >= TEMPO.silence) this.begin('montee');
@@ -143,7 +147,7 @@ export class Story {
       this.depth = this.front;
       this.spark = ease(clamp(this.t * 3)) * (0.55 + 0.6 * Math.exp(-f * 3.2)) * (1 - star);
       this.snow = ease(clamp((this.t - 0.4) / 2.6));
-      this.gold = 0.12 + 0.88 * Math.exp(-Math.abs(this.t - 0.1) * 2.4) * clamp(this.t * 12);
+      this.gold = 0.3 + 0.7 * Math.exp(-Math.abs(this.t - 0.1) * 2.4) * clamp(this.t * 12);
       this.flash = star;
       set('montee', h);
       if (star >= 1) {
@@ -155,8 +159,11 @@ export class Story {
       this.spark = 0;
       this.flash = Math.exp(-this.t * 0.9) * 0.999;
       if (this.flash < 0.004) this.flash = 0;
-      this.gold = 0.12 * Math.exp(-this.t * 0.25);
+      this.since = this.t;
+      // La fissure du visiteur reste sur le lac, comme une cicatrice d'or.
+      this.gold = this.grow > 0 ? 0.3 + 0.5 * Math.exp(-this.t * 0.7) : 0;
     }
+    if (phase !== 'allume') this.since = 0;
     return before !== [this.front, this.depth, this.spark, this.flash].join();
   }
 }

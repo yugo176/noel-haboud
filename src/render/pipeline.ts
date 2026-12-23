@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { NOISE } from './glsl';
+import { NOISE, SPIRAL } from './glsl';
 import { FULL, U } from './shared';
 
 const HF = { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter } as const;
@@ -27,12 +27,14 @@ export function halton(i: number, b: number): number {
 }
 
 /** Quelle lumière chaude est visible : le vrai sapin jusqu'à une hauteur, le reflet entre deux profondeurs. */
-const LIT = /* glsl */ `
+const LIT = /* glsl */ `${SPIRAL}
 uniform vec3 uRay0,uRayX,uRayY,uCam; uniform float uFront,uSpark; uniform vec2 uBelow;
-float axisHeight(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam.y-d.y*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
-vec3 lit(vec4 g,vec2 u){ if(uFront>8.&&uBelow.y>8.) return g.rgb; float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); float h=axisHeight(u);
-  float n=.05*sin(u.x*61.)*sin(h*23.); float up=smoothstep(uFront+.05,uFront-.07,h+n);
-  float x=(h+n-uFront+.05)*11.,edge=exp(-x*x)*uSpark*smoothstep(.02,.25,dot(g.rgb,vec3(.3,.6,.1))); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+.06,uBelow.y-.06,-h+n);
+/** Point visé, dans le plan du tronc. */
+vec3 onAxis(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam-d*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
+vec3 lit(vec4 g,vec2 u){ if(uFront>8.&&uBelow.y>8.) return g.rgb; float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); vec3 A=onAxis(u); float h=A.y,w=twist(A,uCam),m=dot(g.rgb,vec3(.3,.6,.1));
+  // Là où la lumière est faible, dans la brume autour du sapin, le front se fond : on ne doit pas voir passer une ligne.
+  float soft=mix(.42,.06,smoothstep(.02,.14,m)),n=.05*sin(u.x*61.)*sin(h*23.)-w,up=smoothstep(uFront+soft,uFront-soft,h+n);
+  float x=(h+n-uFront+.05)*11.,edge=exp(-x*x)*uSpark*smoothstep(.02,.25,m); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+soft,uBelow.y-soft,-h+n);
   // Au-dessus de la glace, la lueur venue d'en dessous faiblit quand le reflet s'éteint.
   dn=mix(dn,clamp(uBelow.y*.7,0.,1.),smoothstep(-.03,.05,h));
   return g.rgb*((1.-k)*(up+edge*1.4)+k*dn); }
@@ -134,8 +136,6 @@ vec3 mist(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; float A=dot(d.xz,d.xz),B=do
 vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
 void main(){
   vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb+mist(u); vec3 g=lit(texture(b,u),u);
-  // Les ampoules respirent doucement, chacune à son rythme.
-  float ph=fract(sin(dot(floor(gl_FragCoord.xy/26.),vec2(12.99,78.23)))*43758.5); g*=1.+.14*sin(t*1.7+ph*40.)*smoothstep(1.,3.,g.r);
   // La nuit reste en retrait : la vraie lumière est sous la glace, puis dans le sapin.
   vec3 col=s*mix(uNight.x,uNight.y,smoothstep(.3,2.9,uFront))+g; col+=texture(q0,u).rgb*uGlow;
   // Au repos, quelques cristaux de neige s'allument et s'éteignent.
