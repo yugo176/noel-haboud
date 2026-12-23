@@ -109,6 +109,12 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
     { a: tex() },
   );
 
+  /** Reporte l'ancienne image dans une nouvelle taille : elle compte pour quatre passes, puis s'efface sous les suivantes. */
+  private carry = pass(
+    'layout(location=0) out vec4 oS; layout(location=1) out vec4 oG; uniform sampler2D a,b; uniform vec2 uOut; void main(){ vec2 u=gl_FragCoord.xy/uOut; oS=vec4(texture(a,u).rgb,4.); oG=texture(b,u); }',
+    { a: tex(), b: tex(), uOut: { value: new T.Vector2() } },
+  );
+
   /** Remonte le halo d'un étage, en l'ajoutant à celui du dessus. */
   private rise = (() => {
     const m = pass('out vec4 o; uniform sampler2D a; uniform vec2 uPix; uniform float k; void main(){ vec2 u=gl_FragCoord.xy*uPix,p=.75/vec2(textureSize(a,0)); o=vec4((texture(a,u+p).rgb+texture(a,u-p).rgb+texture(a,u+vec2(p.x,-p.y)).rgb+texture(a,u+vec2(-p.x,p.y)).rgb)*.25*k,1.); }', { a: tex(), uPix: { value: new T.Vector2() }, k: { value: 1 } });
@@ -147,7 +153,8 @@ void main(){
 
   /** inner et outer : part de la définition gardée pendant un mouvement, pour le dessin puis pour l'historique. */
   resize(outW: number, outH: number, inner: number, outer: number) {
-    this.dispose();
+    const old = { g: this.g, h: this.h, blooms: this.blooms, now: this.now };
+    const same = this.outH > 0 && Math.abs(this.outW / this.outH / (outW / outH) - 1) < 0.01;
     this.outW = outW;
     this.outH = outH;
     this.r.setSize(outW, outH, false);
@@ -168,15 +175,28 @@ void main(){
     this.composite.uniforms.uOut!.value.set(outW, outH);
     this.bright.uniforms.uPix!.value.set(1 / this.blooms[0]!.width, 1 / this.blooms[0]!.height);
     this.restart();
-  }
-
-  private dispose() {
-    for (const g of this.g) {
+    if (same) {
+      const c = this.carry.uniforms;
+      c.a!.value = old.now.textures[0];
+      c.b!.value = old.now.textures[1];
+      c.uOut!.value.set(this.now.width, this.now.height);
+      this.draw(this.carry, this.now);
+      this.samples = 4;
+    }
+    for (const g of old.g) {
       g.depthTexture?.dispose();
       g.dispose();
     }
-    this.h.flat().forEach((x) => x.dispose());
-    this.blooms.forEach((x) => x.dispose());
+    [...old.h.flat(), ...old.blooms].forEach((x) => x.dispose());
+  }
+
+  /** Dessine à côté, pour mesurer, sans toucher à l'image en cours. */
+  aside(run: () => void) {
+    const { now, last, samples } = this;
+    const vp = this.prevVP.clone();
+    run();
+    Object.assign(this, { now, last, samples, slice: 0 });
+    this.prevVP.copy(vp);
   }
 
   private draw(m: T.Material, target: T.WebGLRenderTarget | null) {
@@ -191,8 +211,10 @@ void main(){
     this.slice = 0;
     this.last = this.g[0]!;
     this.now = this.h[0]![0]!;
-    this.r.setRenderTarget(this.now);
     this.r.setClearColor(0, 0);
+    this.r.setRenderTarget(this.last);
+    this.r.clear(true, true, false);
+    this.r.setRenderTarget(this.now);
     this.r.clear(true, false, false);
   }
 

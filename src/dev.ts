@@ -74,10 +74,7 @@ export function install(stage: Stage) {
           await grab(name);
         }
       },
-      level(i: number) {
-        stage.quality = LEVELS[i]!;
-        stage.resize();
-      },
+      level: (i: number) => stage.choose(i),
       /**
        * Temps d'une image sur la puce graphique, en millisecondes.
        * On enchaîne n images sans attendre, sinon la puce ralentit entre deux et la mesure est fausse.

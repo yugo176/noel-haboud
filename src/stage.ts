@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Pipeline } from './render/pipeline';
-import { densityFor, LEVELS, levelFor, PROBE, Watch, type Quality } from './render/quality';
+import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
 import { M, U } from './render/shared';
 import { Flakes } from './scene/flakes';
 import { FRAMES, opening, Orbit } from './scene/orbit';
@@ -60,9 +60,7 @@ export class Stage {
     this.parts = [[this.tree.real], [this.world.back, this.world.under, this.tree.mirror, this.world.ice]];
     Object.assign(this.orbit, opening(this.aspect));
     this.resize();
-    this.level = levelFor(this.measure(5));
-    this.quality = LEVELS[this.level]!;
-    this.resize();
+    this.choose(levelFor(this.measure(5)));
     addEventListener('resize', () => {
       if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
@@ -78,7 +76,26 @@ export class Stage {
   resize() {
     const [w, h] = this.size ?? [innerWidth, innerHeight];
     const k = this.size ? 1 : densityFor(this.quality, w, h, devicePixelRatio);
-    this.pipe.resize(Math.round(w * k), Math.round(h * k), this.quality.inner, this.quality.outer);
+    const [W, H] = [Math.round(w * k), Math.round(h * k)];
+    this.pipe.resize(W, H, partFor(this.quality.inner, W * H), partFor(this.quality.outer, W * H));
+  }
+
+  choose(level: number) {
+    if (level === this.level) return;
+    this.level = level;
+    this.quality = LEVELS[level]!;
+    this.resize();
+  }
+
+  /** Pendant la seconde de silence, rien ne bouge : on remesure la puce sans que cela se voie, avant le grand moment. */
+  private tune() {
+    if (get('phase') !== 'silence' || document.hidden) return;
+    let ms = 0;
+    this.pipe.aside(() => (ms = this.measure(4)));
+    this.choose(levelFor(ms, this.level));
+    this.draw(false);
+    this.pipe.glow(this.camera);
+    this.show();
   }
 
   /** Met à jour l'œil, des deux côtés de la glace. */
@@ -152,10 +169,7 @@ export class Stage {
     this.light();
     if (fresh || relit) this.pipe.glow(this.camera);
     this.show();
-    if (this.watch.tick(gap, moving) && this.level > 0) {
-      this.quality = LEVELS[--this.level]!;
-      this.resize();
-    }
+    if (this.watch.tick(gap, moving)) this.choose(Math.max(0, this.level - 1));
   }
 
   /** Reporte l'histoire sur la lumière. */
@@ -225,6 +239,7 @@ export class Stage {
       if (alone) this.crack.aim(p.x, p.z, 7);
     });
     on('phase', (phase) => {
+      if (phase === 'silence') setTimeout(() => this.tune(), 600);
       // Une fois l'étoile allumée, on s'approche doucement.
       if (phase === 'allume') orbit.glide(FRAMES.rest, this.calm.matches ? 0 : 5);
     });
