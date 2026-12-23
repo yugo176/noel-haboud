@@ -392,6 +392,7 @@ for (const t of tubes) {
   const block = dens.at(p[0] + out[0] * 0.02, p[1] - 0.06, p[2] + out[2] * 0.02);
   const R = lerp(0.066, 0.036, p[1] / P.height);
   const c = [p[0] + out[0] * R * 0.35, p[1] - R * 1.32, p[2] + out[2] * R * 0.35];
+  if (c[1] - R < ground(c[0], c[2]) + 0.02) continue; // une boule pend, elle ne touche pas la neige
   let buried = 0;
   for (let i = 0; i < 40; i++) { const y = 1 - (2 * (i + 0.5)) / 40, q = Math.sqrt(1 - y * y), k = R * (i % 2 ? 1 : 0.6); buried += snow.at(c[0] + Math.cos(i * 2.4) * q * k, c[1] + y * k, c[2] + Math.sin(i * 2.4) * q * k) > 0.35 ? 1 : 0; }
   if (buried > 2) continue;
