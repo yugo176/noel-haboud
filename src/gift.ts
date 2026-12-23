@@ -17,7 +17,7 @@ export const NAME = 24; // longueur d'un prénom
 export const firstName = (text: string) => [...text.normalize('NFC').replace(/[^\p{L}\p{M}'’ -]/gu, '').replace(/\s+/g, ' ').trimStart()].slice(0, NAME).join('');
 
 /** Le sapin tient dans l'adresse de la page, après le #, que le navigateur n'envoie à aucun serveur. Deux signes par boule, à peu près. */
-export function linkTo({ palette, balls, from }: Gift, page = location.href): string {
+export function linkTo({ palette, balls, from }: Gift, page: string): string {
   const bits: number[] = [];
   const put = (value: number, size: number) => {
     for (let i = size - 1; i >= 0; i--) bits.push((value >> i) & 1);
@@ -40,7 +40,7 @@ export function linkTo({ palette, balls, from }: Gift, page = location.href): st
 }
 
 /** Relit un sapin offert. Une adresse abîmée donne le sapin de tout le monde, jamais une erreur. */
-export function giftIn(hash = location.hash): Gift | null {
+export function giftIn(hash: string): Gift | null {
   try {
     const parts = new URLSearchParams(hash.slice(1));
     const code = parts.get('sapin');

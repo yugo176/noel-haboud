@@ -16,12 +16,12 @@ try {
   for (const end of ['pointerup', 'touchend', 'keyup', 'click']) addEventListener(end, () => sound.unlock());
   postcard(stage);
   // Un sapin offert arrive avec l'adresse de la page.
-  const gift = giftIn();
+  const gift = giftIn(location.hash);
   if (gift) {
     set('palette', gift.palette);
     stage.receive(gift);
   }
-  addEventListener('hashchange', () => giftIn() && location.reload());
+  addEventListener('hashchange', () => giftIn(location.hash) && location.reload());
   if (import.meta.env.DEV) (await import('./dev')).install(stage, sound);
   stage.start();
 } catch (error) {

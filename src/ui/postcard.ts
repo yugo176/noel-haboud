@@ -100,7 +100,7 @@ export function postcard(stage: Stage) {
   field.addEventListener('keydown', (e) => e.key === 'Enter' && send.click());
 
   send.addEventListener('click', async () => {
-    const url = linkTo({ palette: get('palette'), balls: stage.hang.hung, from: field.value });
+    const url = linkTo({ palette: get('palette'), balls: stage.hang.hung, from: field.value }, location.href);
     try {
       if (share) await navigator.share({ title: 'Un sapin pour vous', text: 'J’ai décoré ce sapin pour vous. Il est encore éteint.', url });
       else {
