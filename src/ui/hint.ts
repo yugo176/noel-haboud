@@ -30,7 +30,7 @@ function line(settled: boolean): Line {
   }
   if (phase !== 'allume' || get('passage') || get('tour')) return [''];
   const wishes = get('voeux').length > 0;
-  if (get('dessous')) return left.dessous ? [wishes ? 'D’ici, les vœux sont des étoiles.' : 'De ce côté, il n’a jamais neigé.', 'dessous'] : [''];
+  if (get('dessous')) return left.dessous ? [wishes ? 'D’ici, les vœux sont des étoiles.\nTouchez-en une.' : 'De ce côté, il n’a jamais neigé.', 'dessous'] : [''];
   if (get('seul')) return [touch ? 'Posez le doigt sur la glace\npour l’allumer vous-\u2060même.' : 'Appuyez sur la glace\npour l’allumer vous-\u2060même.'];
   if (get('outil') === 'decorer') {
     if (get('boules') >= FULL && !skilled) return ['Le lac n’a plus de boules.\nVotre sapin est complet.'];

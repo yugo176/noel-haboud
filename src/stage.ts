@@ -107,6 +107,7 @@ export class Stage {
       report(from + (to - from) * part);
     };
     this.tree = await Tree.load('/models/sapin.bin', { needles: 118_000, mirrorNeedles: 41_000, shadow: 2048 }, (part) => report(0.1 + part * 0.4));
+    await wait.shown();
     // Les programmes de la puce se préparent côte à côte pendant que la forêt se dessine. Les attendre un à un figerait tout.
     const { shadow, bare, real, mirror } = this.tree;
     this.sparkle = new Sparkle(this.tree.file.bulbs);

@@ -24,6 +24,14 @@ const stored = (store: () => Storage, key: string, value?: string) => {
   }
 };
 
+/** L'image est là. Sans decode() : un onglet ouvert à l'arrière-plan peut le laisser sans réponse. */
+const arrived = (img: HTMLImageElement) =>
+  new Promise<void>((done, fail) => {
+    if (img.complete) return void done();
+    img.addEventListener('load', () => done(), { once: true });
+    img.addEventListener('error', () => fail(new Error('le lac manque')), { once: true });
+  });
+
 /** Laisse le navigateur respirer. Un onglet caché ralentit ses minuteurs, pas ses messages. */
 const turn = () =>
   new Promise<void>((done) => {
@@ -66,7 +74,7 @@ export class Attente {
       const lake = document.querySelector<HTMLImageElement>('.affiche img')!;
       const [givre, mot, demi, flou, halo, net] = await Promise.all([
         get(PICTURES.givre), get(PICTURES.mot), get(PICTURES.demi), get(PICTURES.flou), get(PICTURES.halo),
-        lake.decode().then(() => createImageBitmap(lake, RAW)),
+        arrived(lake).then(() => createImageBitmap(lake, RAW)),
       ]);
       if (!this.worker) return;
       const canvas = (this.canvas = document.createElement('canvas'));
@@ -103,12 +111,17 @@ export class Attente {
   }
 
   /** Attend une nouvelle de la vitre, sans jamais bloquer la page si elle ne vient pas. */
-  private until(news: News): Promise<void> {
+  private until(news: News, limit = SAFE): Promise<void> {
     if (!this.worker || this.heard.has(news)) return Promise.resolve();
     return new Promise((done) => {
       this.waiting.push({ news, done });
-      setTimeout(done, SAFE);
+      setTimeout(done, limit);
     });
+  }
+
+  /** La vitre passe la première : une fois la puce occupée par le sapin, elle attendrait son tour devant un écran vide. */
+  shown() {
+    return this.until('gelee', 3000);
   }
 
   /** Le doigt avance avec le chargement, de 0 à 1. */

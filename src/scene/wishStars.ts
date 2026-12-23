@@ -8,6 +8,7 @@ const VAULT = 100; // rayon du ciel, en mètres
 const RISE = 2.7; // secondes pour monter de la glace jusqu'au ciel
 const FALL = 1.35; // et pour en redescendre
 const TREE = 2.9; // hauteur du sapin avec son étoile
+const BIG = 1.5; // sur un téléphone, l'image est petite : une étoile à toucher y prend plus de place
 const TAU = Math.PI * 2;
 /** Vert et bleu de chaque teinte, le rouge étant au plus fort : de l'ambre au champagne. */
 const TINTS: [number, number][] = [[0.6, 0.24], [0.66, 0.3], [0.72, 0.38], [0.8, 0.5], [0.58, 0.3]];
@@ -62,6 +63,10 @@ export class WishStars {
   private flat = new T.Camera();
   private ready = false;
   private list = (n: number) => new T.InstancedBufferAttribute(new Float32Array(MANY * 2 * n), n).setUsage(T.DynamicDrawUsage);
+  /** Écran en hauteur : peu de ciel de chaque côté du sapin, et des boutons dans les deux coins du haut. */
+  private get slender() {
+    return this.camera.aspect < 0.85;
+  }
   private at = { aH: this.list(4), aT: this.list(4), aC: this.list(4) };
   private geometry = new T.InstancedBufferGeometry();
   private uniforms = {
@@ -142,9 +147,10 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     const need = Math.max(tall / half, wide / (half * this.camera.aspect));
     const far = Math.min(need, 11.4);
     const eye = new T.Vector3(Math.sin(facing) * far, height, Math.cos(facing) * far);
-    const broad = Math.atan((need * half * this.camera.aspect) / far) * 0.86;
-    const top = Math.atan((target + need * half - height) / far) - 0.03;
-    const front = this.camera.aspect < 0.85 ? 5 : 11;
+    const slender = this.slender;
+    const broad = Math.atan((need * half * this.camera.aspect) / far) * (slender ? 0.74 : 0.86);
+    const top = Math.atan((target + need * half * (slender ? 0.8 : 1) - height) / far) - (slender ? 0 : 0.03);
+    const front = slender ? 6 : 11;
     for (const s of some) s.spot = null;
     // Des tableaux de nombres, et rien d'autre : avec 150 vœux, un téléphone fait ce calcul des centaines de milliers de fois.
     const [azs, els] = [new Float64Array(this.stars.length), new Float64Array(this.stars.length)];
@@ -162,7 +168,7 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
         let az = u * Math.PI;
         if (i < front) {
           // Les premières : de chaque côté du sapin, au-dessus de la forêt, sans sortir de l'image.
-          el = lerp(0.175, top, v);
+          el = lerp(slender ? 0.165 : 0.175, top, v);
           const slim = Math.max(0, 1 - (height + far * Math.tan(el)) / TREE);
           az = Math.sign(u) * lerp(Math.atan((0.98 * slim) / far) + 0.045, broad, Math.abs(u));
         }
@@ -252,14 +258,15 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     this.ready = true;
     if (!this.side && !blank) return;
     const { aH, aT, aC } = this.at;
+    const slender = this.slender;
     let n = 0;
     for (const s of this.stars) {
       if (s.glow < 0.004) continue;
       const [a, , c, d] = s.dice;
       const glint = Math.pow(0.5 + 0.5 * Math.sin(this.clock * (0.45 + 0.4 * c) + d * TAU), 18);
-      const size = (0.00165 + 0.0007 * a) * (1 + 0.55 * s.read + 0.5 * s.fresh) * (s.up < 1 ? 0.85 : 1);
+      const size = (0.00165 + 0.0007 * a) * (1 + 0.55 * s.read + 0.5 * s.fresh) * (s.up < 1 ? 0.85 : 1) * (slender ? BIG : 1);
       const tint = TINTS[Math.floor(c * TINTS.length)]!;
-      const cross = 0.14 + 0.5 * glint + 0.5 * s.read + 0.6 * s.fresh;
+      const cross = (slender ? 0.28 : 0.14) + 0.5 * glint + 0.5 * s.read + 0.6 * s.fresh;
       aH.setXYZW(n, s.head.x, s.head.y, s.head.z, s.glow);
       aT.setXYZW(n, s.tail.x, s.tail.y, s.tail.z, size);
       aC.setXYZW(n++, tint[0], tint[1], cross, 1);
