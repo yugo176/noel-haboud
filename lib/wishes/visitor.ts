@@ -21,7 +21,7 @@ function household(ip: string): string {
 
 /**
  * Empreinte à clé (HMAC) de l'adresse et du jour : elle change chaque matin, et l'adresse ne peut pas être retrouvée
- * sans la clé. La clé est le jeton secret de la base, déjà présent dans les variables d'environnement de Vercel :
+ * sans la clé. La clé est l'adresse secrète de la base (ou son jeton), déjà présent dans les variables d'environnement de Vercel :
  * rien de plus à régler, et rien à écrire dans le code.
  */
 export function visitorOf(request: Request, secret: string, at: number): Visitor {

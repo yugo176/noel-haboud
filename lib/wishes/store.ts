@@ -13,15 +13,16 @@ export interface Wish {
 const VISIBLE = 'voeux:visibles';
 const HIDDEN = 'voeux:caches';
 /** 3000 vœux au plus, les deux listes comprises. */
-const KEEP = { [VISIBLE]: 2500, [HIDDEN]: 500 };
-const SHOWN = 150;
+export const [VISIBLE_MAX, HIDDEN_MAX] = [2500, 500];
+const KEEP = { [VISIBLE]: VISIBLE_MAX, [HIDDEN]: HIDDEN_MAX };
+export const SHOWN = 150;
 
-const MINUTE = 60;
-const DAY = 24 * 60 * MINUTE;
+export const MINUTE = 60;
+export const DAY = 24 * 60 * MINUTE;
 /** Tous visiteurs réunis, par jour puis par minute : assez pour une fête, trop peu pour un robot. */
-const EVERYONE = [800, 30] as const;
+export const EVERYONE = [800, 30] as const;
 /** Par jour, puis en dix minutes : une famille entière partage la même adresse. Sans adresse, un seul petit seau pour tous. */
-const LIMITS = { known: [24, 8], unknown: [8, 3] } as const;
+export const LIMITS = { known: [24, 8], unknown: [8, 3] } as const;
 
 /**
  * Ajoute un vœu d'un seul geste : tout est vérifié, puis tout est écrit, sans que personne passe entre les deux.
@@ -54,6 +55,18 @@ export interface Visitor {
   left: number;
 }
 
+/** Ce qu'un carnet sait faire, que la base soit Redis (Upstash) ou Postgres (Neon). */
+export interface Store {
+  /** Les plus récents d'abord, et le nombre de vœux visibles. */
+  newest(): Promise<{ wishes: Wish[]; total: number }>;
+  /** La même liste, avec les vœux cachés. */
+  everything(): Promise<{ wishes: Wish[]; total: number }>;
+  /** Ajoute un vœu, rend le premier si c'est un doublon, ou dit combien de secondes patienter et à cause de quelle limite. */
+  add(visitor: Visitor, mark: string, text: string, name: string, at: number): Promise<['ok' | 'deja', Wish] | ['vite', number, string]>;
+  /** Cache un vœu, ou le remet à sa place. Rend null s'il n'existe pas. */
+  move(id: string, show: boolean): Promise<Wish | null>;
+}
+
 /** Une petite mémoire, vidée quand elle déborde. */
 function remember<T>(memory: Map<string, T>, key: string, value: T) {
   if (memory.size >= 1000) memory.clear();
@@ -66,13 +79,12 @@ function remember<T>(memory: Map<string, T>, key: string, value: T) {
  *   POST accepté 9 (EVAL + 8), refusé par une limite 3, doublon 2 ; cacher ou remontrer 7.
  * Un doublon ou un refus que cette instance connaît déjà ne coûte rien : un robot qui insiste ne vide pas la réserve.
  */
-export function createStore(redis: Redis) {
+export function createStore(redis: Redis): Store {
   const received = new Map<string, Wish>();
   /** Compteurs pleins, et l'heure où ils se videront. */
   const full = new Map<string, number>();
   return {
-    /** Les plus récents d'abord, et le nombre de vœux visibles. */
-    async newest(): Promise<{ wishes: Wish[]; total: number }> {
+    async newest() {
       const [wishes, total] = await redis
         .pipeline()
         .zrange<Wish[]>(VISIBLE, 0, SHOWN - 1, { rev: true })
@@ -81,8 +93,7 @@ export function createStore(redis: Redis) {
       return { wishes, total };
     },
 
-    /** La même liste, avec les vœux cachés. */
-    async everything(): Promise<{ wishes: Wish[]; total: number }> {
+    async everything() {
       const [seen, total, hidden] = await redis
         .pipeline()
         .zrange<Wish[]>(VISIBLE, 0, SHOWN - 1, { rev: true })
@@ -93,13 +104,7 @@ export function createStore(redis: Redis) {
       return { wishes, total };
     },
 
-    async add(
-      { today, yesterday, known, left }: Visitor,
-      mark: string,
-      text: string,
-      name: string,
-      at: number,
-    ): Promise<['ok' | 'deja', Wish] | ['vite', number, string]> {
+    async add({ today, yesterday, known, left }, mark, text, name, at) {
       const twins = [`voeux:deja:${today}:${mark}`, `voeux:deja:${yesterday}:${mark}`] as const;
       const twin = received.get(twins[0]) ?? received.get(twins[1]);
       if (twin && at - twin.at < DAY * 1000) return ['deja', twin];
@@ -120,8 +125,7 @@ export function createStore(redis: Redis) {
       return answer;
     },
 
-    /** Cache un vœu, ou le remet à sa place. Rend null s'il n'existe pas. */
-    async move(id: string, show: boolean): Promise<Wish | null> {
+    async move(id, show) {
       const at = parseInt(id, 36);
       const [from, to] = show ? ([HIDDEN, VISIBLE] as const) : ([VISIBLE, HIDDEN] as const);
       const [here, there] = await redis

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { describe, mock, test } from 'node:test';
 import { createWishes, type Options } from '../lib/wishes/handlers.ts';
-import type { Wish } from '../lib/wishes/store.ts';
+import { createStore, type Wish } from '../lib/wishes/store.ts';
 import { FakeRedis } from './fake-redis.ts';
 
 const logs = mock.method(console, 'error', () => {}).mock;
@@ -18,7 +18,7 @@ type Reply = { status: number; headers: Headers; wishes: Wish[]; total: number; 
 function open(options: Partial<Options> = {}) {
   const base = new FakeRedis();
   const key = randomUUID();
-  const { GET, POST } = createWishes({ redis: base.client, secret: randomUUID(), ownerKey: key, now: () => base.now, patience: 40, ...options });
+  const { GET, POST } = createWishes({ store: createStore(base.client), secret: randomUUID(), ownerKey: key, now: () => base.now, patience: 40, ...options });
   const read = async (answer: Promise<Response>): Promise<Reply> => {
     const r = await answer;
     return { status: r.status, headers: r.headers, ...((await r.json()) as object) } as Reply;
@@ -120,7 +120,7 @@ describe('lire et écrire', () => {
   test('un doublon arrivé sur une autre instance est reconnu lui aussi', async () => {
     const secret = randomUUID();
     const { base, say, cost } = open({ secret });
-    const other = open({ secret, redis: base.client, now: () => base.now });
+    const other = open({ secret, store: createStore(base.client), now: () => base.now });
     const first = await say(wishNo(1));
     assert.equal(await cost(async () => assert.deepEqual((await other.say(wishNo(1))).wish, first.wish)), 2);
   });
@@ -159,7 +159,7 @@ describe('les refus', () => {
 
   test('un envoi trop gros est coupé en route, même sans longueur annoncée', async () => {
     const { base } = open();
-    const { POST } = createWishes({ redis: base.client, secret: randomUUID() });
+    const { POST } = createWishes({ store: createStore(base.client), secret: randomUUID() });
     let sent = 0;
     const body = new ReadableStream({
       pull(c) {
@@ -174,7 +174,7 @@ describe('les refus', () => {
 
   test('un envoi arrêté en chemin reçoit quand même une réponse', async () => {
     const { base } = open();
-    const { POST } = createWishes({ redis: base.client, secret: randomUUID(), patience: 40 });
+    const { POST } = createWishes({ store: createStore(base.client), secret: randomUUID(), patience: 40 });
     const body = new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"text":"Joy')) });
     const r = await POST(new Request(URL_, { method: 'POST', body, duplex: 'half' } as RequestInit));
     assert.deepEqual([r.status, ((await r.json()) as Reply).error, base.billed], [503, 'ferme', []]);
@@ -463,7 +463,7 @@ describe('quand la base manque', () => {
   };
 
   test('pas de base du tout', async () => {
-    const { get, say, post, key } = open({ redis: null });
+    const { get, say, post, key } = open({ store: null });
     await closed(get, say);
     assert.equal((await post({ hide: 'x' }, '', { 'x-cle': key })).status, 503);
     assert.equal((await get({ 'x-cle': key })).open, false);

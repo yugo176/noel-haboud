@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
 // La vraie fonction, chargée comme sur Vercel ; seul le réseau est remplacé.
-const NAMES = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VOEUX_CLE'];
+const NAMES = ['DATABASE_URL', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VOEUX_CLE'];
 const load = (env: Record<string, string>): Promise<typeof import('../api/wishes.ts')> => {
   Object.assign(process.env, env);
   return import(`../api/wishes.ts?essai=${randomUUID()}`);
@@ -42,7 +42,8 @@ test('une adresse mal copiée ferme le carnet sans rien casser', async () => {
 test('quand la base est mal reliée, les journaux disent pourquoi, sans rien montrer de secret', async () => {
   const [url, token] = [`${randomUUID()}.exemple.test`, randomUUID()];
   const cases: [Record<string, string>, RegExp][] = [
-    [{}, /il manque KV_REST_API_URL et KV_REST_API_TOKEN\. .*préfixe/],
+    [{}, /il manque DATABASE_URL\. .*reliée/],
+    [{ DATABASE_URL: `postgresql://${url}` }, /base Neon est mal copiée/],
     [{ KV_REST_API_URL: `https://${url}` }, /il manque KV_REST_API_TOKEN\./],
     [{ KV_REST_API_TOKEN: token }, /il manque KV_REST_API_URL\./],
     [{ KV_REST_API_URL: url, KV_REST_API_TOKEN: token }, /KV_REST_API_URL est mal copiée.*https/],

@@ -7,9 +7,11 @@ const wishes = (): Plugin => ({
   apply: 'serve',
   configureServer(server) {
     const load = async () => {
-      const [{ createWishes }, { FakeRedis }] = await Promise.all([server.ssrLoadModule('/lib/wishes/handlers.ts'), server.ssrLoadModule('/tests/fake-redis.ts')]);
+      const [{ createWishes }, { createStore }, { FakeRedis }] = await Promise.all(
+        ['/lib/wishes/handlers.ts', '/lib/wishes/store.ts', '/tests/fake-redis.ts'].map((file) => server.ssrLoadModule(file)),
+      );
       const base = new FakeRedis();
-      const answer = createWishes({ redis: base.client, secret: 'essai', ownerKey: 'cle-de-la-maison-pour-les-essais' });
+      const answer = createWishes({ store: createStore(base.client), secret: 'essai', ownerKey: 'cle-de-la-maison-pour-les-essais' });
       return (request: Request): Promise<Response> => {
         base.now = Date.now();
         return request.method === 'POST' ? answer.POST(request) : answer.GET(request);

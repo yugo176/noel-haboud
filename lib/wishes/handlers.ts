@@ -1,9 +1,8 @@
 // Les réponses de /api/wishes. La base, l'heure et les clés sont fournies de l'extérieur : tout se teste sans réseau.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { Redis } from '@upstash/redis';
 import { check, NAME_MAX, TEXT_MAX, type Code } from './filter.ts';
 import { needsCare } from './rude.ts';
-import { createStore, type Wish } from './store.ts';
+import type { Store, Wish } from './store.ts';
 import { markOf, visitorOf } from './visitor.ts';
 
 type Refusal = Code | 'vite' | 'ferme' | 'format';
@@ -53,7 +52,12 @@ const refuse = (error: Refusal, message = REFUSALS[error][1], status = REFUSALS[
   json({ error, message }, status, headers);
 
 /** Une trace dans les journaux de Vercel : le nom de l'erreur suffit, son message contiendrait le vœu. */
-const trace = (error: unknown) => console.error('Carnet de vœux fermé :', error instanceof Error ? error.name : 'erreur');
+const trace = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  // Un code de base de données (« 28P01 ») dit d'où vient la panne sans rien révéler.
+  const safe = typeof code === 'string' && /^[0-9A-Z_]{1,24}$/.test(code) ? ` ${code}` : '';
+  console.error('Carnet de vœux fermé :', (error instanceof Error ? error.name : 'erreur') + safe);
+};
 
 const hash = (s: string) => createHash('sha256').update(s).digest();
 
@@ -66,7 +70,7 @@ const CLOSED: List = { wishes: [], total: 0, open: false };
 
 export interface Options {
   /** Sans base, le carnet reste fermé, sans erreur. */
-  redis: Redis | null;
+  store: Store | null;
   /** Clé des empreintes d'adresses. */
   secret: string;
   /** Clé de la maison (VOEUX_CLE), 16 signes au moins ; sans elle, personne ne peut cacher un vœu. */
@@ -76,8 +80,7 @@ export interface Options {
   patience?: number;
 }
 
-export function createWishes({ redis, secret, ownerKey, now = Date.now, patience = 2500 }: Options) {
-  const store = redis && createStore(redis);
+export function createWishes({ store, secret, ownerKey, now = Date.now, patience = 2500 }: Options) {
   let memory = { until: 0, list: Promise.resolve(CLOSED) };
   let mistakes = { slot: 0, count: new Map<string, number>() };
   const key = ownerKey?.trim() ?? '';
