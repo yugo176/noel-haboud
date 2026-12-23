@@ -1,0 +1,112 @@
+import { get, set } from '../state';
+
+const TOP = 3.12; // hauteur de la pointe de l'étoile
+const ease = (x: number) => x * x * (3 - 2 * x);
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
+
+/** Durées, en secondes. */
+export const TEMPO = { appel: 2.4, retour: 0.9, silence: 1.0, montee: 5.6, seul: 15 };
+
+/** Le fil de l'histoire : il ne connaît ni la caméra ni le dessin, seulement des hauteurs et des durées. */
+export class Story {
+  /** Hauteur éclairée dans le vrai sapin, puis profondeur éclairée dans le reflet. */
+  front = -1;
+  depth = 3.4;
+  /** Lueur du bord qui monte, éclat de l'étoile quand elle s'allume, vitesse de la neige. */
+  spark = 0;
+  flash = 0;
+  snow = 1;
+  /** Fissure : longueur et éclat. */
+  grow = 0;
+  gold = 0;
+  /** Vrai si l'allumage s'est joué tout seul, sans geste. */
+  alone = false;
+  private held = false;
+  private t = 0;
+  private idle = 0;
+
+  press() {
+    this.held = true;
+    this.idle = 0;
+    if (get('phase') === 'ouverture') set('phase', 'appel');
+  }
+
+  release() {
+    this.held = false;
+    this.idle = 0;
+    if (get('phase') === 'appel' && get('geste') >= 1) this.begin('silence');
+  }
+
+  /** Quelqu'un regarde ou tourne : on n'allume pas à sa place. */
+  touch() {
+    this.idle = 0;
+  }
+
+  /** Rejoue l'histoire depuis le début. */
+  again() {
+    this.front = -1;
+    this.depth = 3.4;
+    this.spark = this.flash = this.grow = this.gold = this.idle = 0;
+    this.snow = 1;
+    this.alone = false;
+    set('geste', 0);
+    set('montee', 0);
+    set('phase', 'ouverture');
+  }
+
+  private begin(phase: 'silence' | 'montee' | 'allume') {
+    this.t = 0;
+    set('phase', phase);
+  }
+
+  /** Avance d'une image. Renvoie vrai si la lumière a changé. */
+  update(dt: number): boolean {
+    const before = [this.front, this.depth, this.spark, this.flash].join();
+    const phase = get('phase');
+    this.t += dt;
+    if (phase === 'ouverture') {
+      this.idle += dt;
+      this.gold = Math.max(0, this.gold - dt * 2);
+      if (this.idle > TEMPO.seul) {
+        this.alone = true;
+        this.press();
+      }
+    } else if (phase === 'appel') {
+      const g = clamp(get('geste') + (this.held ? dt / TEMPO.appel : -dt / TEMPO.retour));
+      set('geste', g);
+      this.grow = ease(g) * 1.3;
+      this.gold = Math.min(1, g * 6);
+      this.depth = 3.4 - 3.65 * ease(g);
+      if (g <= 0 && !this.held) set('phase', 'ouverture');
+      if (g >= 1 && this.alone) this.release();
+    } else if (phase === 'silence') {
+      this.snow = Math.max(0, 1 - this.t * 5);
+      this.gold = Math.max(0.12, 1 - this.t * 1.6);
+      this.front = -1;
+      this.depth = -0.25;
+      if (this.t >= TEMPO.silence) this.begin('montee');
+    } else if (phase === 'montee') {
+      const u = clamp(this.t / TEMPO.montee);
+      // Un départ franc, une montée régulière, puis on retient son souffle avant l'étoile.
+      const h = u < 0.86 ? 0.93 * Math.pow(u / 0.86, 1.18) : 0.93 + 0.07 * ease((u - 0.86) / 0.14);
+      this.front = -0.12 + (TOP + 0.12) * h;
+      this.depth = this.front;
+      this.spark = ease(clamp(u * 7)) * ease(clamp((1 - u) * 9));
+      this.snow = ease(clamp((this.t - 0.4) / 2.6));
+      this.gold = 0.12 + 0.88 * Math.exp(-Math.abs(this.t - 0.1) * 2.4) * clamp(this.t * 12);
+      this.flash = u > 0.93 ? ease(clamp((u - 0.93) / 0.07)) : 0;
+      set('montee', h);
+      if (u >= 1) {
+        this.front = this.depth = 9;
+        this.begin('allume');
+      }
+    } else if (phase === 'allume') {
+      this.snow = 1;
+      this.spark = 0;
+      this.flash = Math.exp(-this.t * 0.9) * 0.999;
+      if (this.flash < 0.004) this.flash = 0;
+      this.gold = 0.12 * Math.exp(-this.t * 0.25);
+    }
+    return before !== [this.front, this.depth, this.spark, this.flash].join();
+  }
+}

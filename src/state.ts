@@ -1,0 +1,70 @@
+/** Un vœu confié au lac. */
+export interface Wish {
+  id: string;
+  text: string;
+  name?: string;
+  at: number;
+}
+
+/**
+ * Les étapes de l'histoire.
+ * ouverture : le sapin est éteint, son reflet brille. appel : le doigt est posé, la lumière remonte vers la surface.
+ * silence : une seconde où plus rien ne bouge. montee : la lumière grimpe dans le vrai sapin. allume : la fête est là.
+ */
+export type Phase = 'chargement' | 'ouverture' | 'appel' | 'silence' | 'montee' | 'allume';
+
+/** Tout ce que la scène, l'interface et le son se disent. */
+export interface State {
+  phase: Phase;
+  /** Avancement du chargement, de 0 à 1. */
+  chargement: number;
+  /** Part du geste accomplie tant que le doigt reste posé, de 0 à 1. */
+  geste: number;
+  /** Hauteur atteinte par la lumière dans le vrai sapin, de 0 à 1. */
+  montee: number;
+  /** Vrai quand on regarde depuis l'autre côté de la glace. */
+  dessous: boolean;
+  /** Numéro de la palette choisie. */
+  palette: number;
+  /** Nombre de boules accrochées par le visiteur. */
+  boules: number;
+  /** Vœux reçus, puis celui qu'on est en train de lire. */
+  voeux: Wish[];
+  voeu: Wish | null;
+  /** Le visiteur veut-il du son ? */
+  son: boolean;
+}
+
+type Listener<K extends keyof State> = (value: State[K], before: State[K]) => void;
+
+const state: State = {
+  phase: 'chargement',
+  chargement: 0,
+  geste: 0,
+  montee: 0,
+  dessous: false,
+  palette: 0,
+  boules: 0,
+  voeux: [],
+  voeu: null,
+  son: true,
+};
+const listeners = new Map<keyof State, Set<Listener<never>>>();
+
+export const get = <K extends keyof State>(key: K): State[K] => state[key];
+
+export function set<K extends keyof State>(key: K, value: State[K]) {
+  const before = state[key];
+  if (Object.is(before, value)) return;
+  state[key] = value;
+  listeners.get(key)?.forEach((fn) => (fn as Listener<K>)(value, before));
+}
+
+/** Écoute une valeur, et la reçoit tout de suite. Renvoie de quoi arrêter. */
+export function on<K extends keyof State>(key: K, fn: Listener<K>): () => void {
+  let all = listeners.get(key);
+  if (!all) listeners.set(key, (all = new Set()));
+  all.add(fn as Listener<never>);
+  fn(state[key], state[key]);
+  return () => all.delete(fn as Listener<never>);
+}

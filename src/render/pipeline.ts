@@ -44,18 +44,21 @@ export class Pipeline {
   private quad = new T.Mesh(new T.PlaneGeometry(2, 2));
   private quadScene = new T.Scene();
   private dummy = new T.Camera();
-  private g!: T.WebGLRenderTarget;
-  private h!: [T.WebGLRenderTarget, T.WebGLRenderTarget];
+  /** À l'arrêt, puis en mouvement (plus petits) : image du moment et historique. */
+  private g: T.WebGLRenderTarget[] = [];
+  private h: T.WebGLRenderTarget[][] = [];
   private blooms: T.WebGLRenderTarget[] = [];
-  private cur = 0;
+  private now!: T.WebGLRenderTarget;
+  private last!: T.WebGLRenderTarget;
+  private slice = 0;
+  private jitter = new T.Vector2();
+  private clean = new T.Matrix4();
   private prevVP = new T.Matrix4();
   private frame = 0;
   /** Nombre d'images accumulées depuis l'arrêt de la caméra. */
   samples = 0;
   outW = 0;
   outH = 0;
-  inW = 0;
-  inH = 0;
 
   readonly lit = {
     uRay0: { value: new T.Vector3() },
@@ -70,29 +73,31 @@ export class Pipeline {
   private taa = pass(
     /* glsl */ `
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oG;
-uniform sampler2D a,b,dz,ha,hb; uniform vec2 J; uniform float s,uMove,uMaxW; uniform mat4 uRe;
+uniform sampler2D a,b,dz,ha,hb; uniform vec2 J,uOut; uniform vec3 uPlane; uniform float s,uMove,uMaxW; uniform mat4 uRe;
 void main(){
-  vec2 p=gl_FragCoord.xy; ivec2 hi=textureSize(a,0)-1; vec2 os=vec2(textureSize(ha,0));
+  vec2 p=gl_FragCoord.xy; ivec2 hi=textureSize(a,0)-1;
   ivec2 k=clamp(ivec2(floor(p*s-J)),ivec2(0),hi); vec2 d=(vec2(k)+.5+J)/s-p; float w=exp(-2.29*dot(d,d))+2e-3;
   vec3 cS=texelFetch(a,k,0).rgb; vec4 cG=min(texelFetch(b,k,0),vec4(14.));
-  if(uMove<.5){ vec4 hS=texelFetch(ha,ivec2(p),0),hG=texelFetch(hb,ivec2(p),0); float W=hS.a,n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n; return; }
+  if(uMove<.5){ vec4 hS=texture(ha,p/uOut),hG=texture(hb,p/uOut); float W=min(hS.a,uMaxW),n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n; return; }
   float z=1.; vec3 m1=vec3(0),m2=vec3(0); vec4 g1=vec4(0),g2=vec4(0); 
   for(int i=0;i<5;i++){ ivec2 q=clamp(k+(i==0?ivec2(0):i==1?ivec2(1,0):i==2?ivec2(-1,0):i==3?ivec2(0,1):ivec2(0,-1)),ivec2(0),hi);
     z=min(z,texelFetch(dz,q,0).r); vec3 x=texelFetch(a,q,0).rgb; vec4 y=min(texelFetch(b,q,0),vec4(14.)); m1+=x; m2+=x*x; g1+=y; g2+=y*y; }
+  // La glace n'écrit pas de profondeur : on retrouve la sienne, qui est un plan.
+  if(z>.99999) z=clamp(dot(uPlane,vec3(p/uOut*2.-1.,1.))*.5+.5,0.,1.);
   m1/=5.; g1/=5.; vec3 sd=sqrt(max(m2/5.-m1*m1,0.)); vec4 sg=sqrt(max(g2/5.-g1*g1,0.));
-  vec4 q=uRe*vec4(p/os*2.-1.,z*2.-1.,1.); vec2 pu=q.xy/q.w*.5+.5; float in_=step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
+  vec4 q=uRe*vec4(p/uOut*2.-1.,z*2.-1.,1.); vec2 pu=q.xy/q.w*.5+.5; float in_=step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
   vec4 hS=texture(ha,pu),hG=texture(hb,pu); float W=min(hS.a,uMaxW)*in_;
   hS.rgb=clamp(hS.rgb,m1-1.35*sd,m1+1.35*sd); hG=clamp(hG,g1-1.35*sg,g1+1.35*sg);
   float n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n;
 }`,
-    { a: tex(), b: tex(), dz: tex(), ha: tex(), hb: tex(), J: { value: new T.Vector2() }, s: { value: 1 }, uMove: { value: 0 }, uMaxW: { value: 9 }, uRe: { value: new T.Matrix4() } },
+    { a: tex(), b: tex(), dz: tex(), ha: tex(), hb: tex(), J: { value: new T.Vector2() }, uOut: { value: new T.Vector2() }, uPlane: { value: new T.Vector3() }, s: { value: 1 }, uMove: { value: 0 }, uMaxW: { value: 9 }, uRe: { value: new T.Matrix4() } },
   );
 
   private bright = pass(
-    `out vec4 o; uniform sampler2D b; ${LIT}
-void main(){ vec2 px=1./vec2(textureSize(b,0)),u=gl_FragCoord.xy*4.*px; vec3 c=vec3(0);
+    `out vec4 o; uniform sampler2D b; uniform vec2 uPix; ${LIT}
+void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
   for(int i=0;i<4;i++){ vec2 q=u+px*(vec2(i&1,i>>1)*2.-1.); c+=max(vec3(0),lit(texture(b,q),q)-.55); } o=vec4(c*.25,1.); }`,
-    { b: tex(), ...this.lit },
+    { b: tex(), uPix: { value: new T.Vector2() }, ...this.lit },
   );
 
   private down = pass(
@@ -103,17 +108,17 @@ void main(){ vec2 px=1./vec2(textureSize(b,0)),u=gl_FragCoord.xy*4.*px; vec3 c=v
 
   readonly composite = pass(
     /* glsl */ `
-out vec4 o; uniform sampler2D a,b,q0,q1,q2,q3,q4; uniform float t,E,uGlow; ${LIT}
+out vec4 o; uniform sampler2D a,b,q0,q1,q2,q3,q4; uniform float t,E,uGlow; uniform vec2 uOut; ${LIT}
 vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
 void main(){
-  ivec2 k=ivec2(gl_FragCoord.xy); vec2 u=gl_FragCoord.xy/vec2(textureSize(a,0)); vec3 s=texelFetch(a,k,0).rgb; vec3 g=lit(texelFetch(b,k,0),u);
+  vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb; vec3 g=lit(texture(b,u),u);
   // Scintillement discret : chaque petite zone respire à son rythme.
-  vec2 c=u*vec2(textureSize(a,0))/26.; float ph=fract(sin(dot(floor(c),vec2(12.99,78.23)))*43758.5); g*=.93+.07*sin(t*1.7+ph*40.);
+  vec2 c=gl_FragCoord.xy/26.; float ph=fract(sin(dot(floor(c),vec2(12.99,78.23)))*43758.5); g*=.93+.07*sin(t*1.7+ph*40.);
   vec3 col=s*1.15+g; col+=(texture(q0,u).rgb*.05+texture(q1,u).rgb*.07+texture(q2,u).rgb*.09+texture(q3,u).rgb*.11+texture(q4,u).rgb*.12)*uGlow;
   col*=E; vec2 v=u-.5; col*=1.-.75*dot(v,v); col=pow(clamp(aces(col),0.,1.),vec3(1./2.2));
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
-    { a: tex(), b: tex(), q0: tex(), q1: tex(), q2: tex(), q3: tex(), q4: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, ...this.lit },
+    { a: tex(), b: tex(), q0: tex(), q1: tex(), q2: tex(), q3: tex(), q4: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uOut: { value: new T.Vector2() }, ...this.lit },
   );
 
   constructor(private r: T.WebGLRenderer) {
@@ -121,32 +126,37 @@ void main(){
     this.quadScene.add(this.quad);
   }
 
-  resize(outW: number, outH: number, scale: number) {
+  /** inner et outer : part de la définition gardée pendant un mouvement, pour le dessin puis pour l'historique. */
+  resize(outW: number, outH: number, inner: number, outer: number) {
     this.dispose();
     this.outW = outW;
     this.outH = outH;
-    this.inW = Math.max(2, Math.round(outW * scale));
-    this.inH = Math.max(2, Math.round(outH * scale));
     this.r.setSize(outW, outH, false);
-    this.g = new T.WebGLRenderTarget(this.inW, this.inH, {
-      ...HF,
-      count: 2,
-      depthBuffer: true,
-      minFilter: T.NearestFilter,
-      magFilter: T.NearestFilter,
-      depthTexture: new T.DepthTexture(this.inW, this.inH, T.UnsignedIntType),
-    });
-    const hist = () => new T.WebGLRenderTarget(outW, outH, { ...HF, count: 2 });
-    this.h = [hist(), hist()];
+    const at = (k: number) => [Math.max(2, Math.round(outW * k)), Math.max(2, Math.round(outH * k))] as const;
+    const scene = ([w, h]: readonly [number, number]) =>
+      new T.WebGLRenderTarget(w, h, {
+        ...HF,
+        count: 2,
+        depthBuffer: true,
+        minFilter: T.NearestFilter,
+        magFilter: T.NearestFilter,
+        depthTexture: new T.DepthTexture(w, h, T.UnsignedIntType),
+      });
+    const pair = ([w, h]: readonly [number, number]) => [0, 1].map(() => new T.WebGLRenderTarget(w, h, { ...HF, count: 2 }));
+    this.g = [scene(at(1)), scene(at(inner))];
+    this.h = [pair(at(1)), pair(at(outer))];
     this.blooms = [2, 3, 4, 5, 6].map((k) => new T.WebGLRenderTarget(Math.max(1, outW >> k), Math.max(1, outH >> k), HF));
+    this.composite.uniforms.uOut!.value.set(outW, outH);
+    this.bright.uniforms.uPix!.value.set(1 / this.blooms[0]!.width, 1 / this.blooms[0]!.height);
     this.restart();
   }
 
   private dispose() {
-    if (!this.g) return;
-    this.g.depthTexture?.dispose();
-    this.g.dispose();
-    this.h.forEach((x) => x.dispose());
+    for (const g of this.g) {
+      g.depthTexture?.dispose();
+      g.dispose();
+    }
+    this.h.flat().forEach((x) => x.dispose());
     this.blooms.forEach((x) => x.dispose());
   }
 
@@ -159,56 +169,100 @@ void main(){
   /** Efface l'historique : la prochaine image repart de zéro. */
   restart() {
     this.samples = 0;
-    for (const h of this.h) {
-      this.r.setRenderTarget(h);
-      this.r.setClearColor(0, 0);
-      this.r.clear(true, false, false);
-    }
+    this.slice = 0;
+    this.last = this.g[0]!;
+    this.now = this.h[0]![0]!;
+    this.r.setRenderTarget(this.now);
+    this.r.setClearColor(0, 0);
+    this.r.clear(true, false, false);
   }
 
   get depth(): T.Texture {
-    return this.g.depthTexture!;
+    return this.last.depthTexture!;
   }
 
-  /** Dessine la scène une fois et l'ajoute à l'image accumulée. */
-  accumulate(scene: T.Scene, camera: T.PerspectiveCamera, moving: boolean) {
+  /** Vrai entre deux tranches d'une même passe. */
+  get busy() {
+    return this.slice > 0;
+  }
+
+  /** Prépare une passe : décalage d'une fraction de pixel et flous tirés au sort. */
+  private begin(camera: T.PerspectiveCamera, moving: boolean) {
+    const g = this.g[moving ? 1 : 0]!;
     const n = (this.frame++ % 128) + 1;
-    const jx = halton(n, 2) - 0.5;
-    const jy = halton(n, 3) - 0.5;
-    const clean = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const shift = new T.Matrix4().makeTranslation((2 * -jx) / this.inW, (2 * -jy) / this.inH, 0);
-    U.uVP.value.multiplyMatrices(shift, clean);
+    this.jitter.set(halton(n, 2) - 0.5, halton(n, 3) - 0.5);
+    this.clean.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    U.uVP.value.makeTranslation((2 * -this.jitter.x) / g.width, (2 * -this.jitter.y) / g.height, 0).multiply(this.clean);
     U.uIVP.value.copy(U.uVP.value).invert();
     U.uFrame.value = n % 64;
     U.uJ2.value.set((halton(n, 7) - 0.5) * 0.004, (halton(n, 11) - 0.5) * 0.004);
     U.uJ3.value.set((halton(n, 5) - 0.5) / 50, (halton(n, 7) - 0.5) / 75, (halton(n, 11) - 0.5) / 50);
-    U.uPx.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.inH;
-    this.r.setRenderTarget(this.g);
+    U.uPx.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / g.height;
+    this.last = g;
+    this.r.setRenderTarget(g);
     this.r.setClearColor(0, 0);
     this.r.clear(true, true, false);
-    this.r.render(scene, camera);
+  }
 
-    const from = this.h[this.cur]!;
-    const to = this.h[1 - this.cur]!;
+  private part(scenes: T.Scene[], camera: T.Camera) {
+    this.r.setRenderTarget(this.last);
+    for (const s of scenes) this.r.render(s, camera);
+  }
+
+  /** Ajoute la passe terminée à l'image accumulée. */
+  private resolve(moving: boolean) {
+    const pair = this.h[moving ? 1 : 0]!;
+    const to = pair[0] === this.now ? pair[1]! : pair[0]!;
     const t = this.taa.uniforms;
-    t.a!.value = this.g.textures[0];
-    t.b!.value = this.g.textures[1];
-    t.dz!.value = this.g.depthTexture;
-    t.ha!.value = from.textures[0];
-    t.hb!.value = from.textures[1];
-    t.J!.value.set(jx, jy);
-    t.s!.value = this.inW / this.outW;
+    t.a!.value = this.last.textures[0];
+    t.b!.value = this.last.textures[1];
+    t.dz!.value = this.last.depthTexture;
+    t.ha!.value = this.now.textures[0];
+    t.hb!.value = this.now.textures[1];
+    t.J!.value.copy(this.jitter);
+    t.uOut!.value.set(to.width, to.height);
+    t.s!.value = this.last.width / to.width;
     t.uMove!.value = moving ? 1 : 0;
-    t.uRe!.value.multiplyMatrices(this.prevVP, clean.clone().invert());
+    // Juste après un mouvement, l'ancienne image compte peu : le détail revient vite.
+    t.uMaxW!.value = moving ? 9 : this.samples === 0 ? 1.5 : 1e6;
+    const back = this.clean.clone().invert();
+    t.uRe!.value.multiplyMatrices(this.prevVP, back);
+    const k = new T.Vector4(0, 1, 0, 0).applyMatrix4(back.transpose());
+    t.uPlane!.value.set(-k.x / k.z, -k.y / k.z, -k.w / k.z);
     this.draw(this.taa, to);
-    this.cur = 1 - this.cur;
-    this.prevVP.copy(clean);
+    this.now = to;
+    this.prevVP.copy(this.clean);
     this.samples = moving ? 0 : this.samples + 1;
+  }
+
+  /** Dessine la scène une fois, d'un coup. */
+  accumulate(parts: T.Scene[][], camera: T.PerspectiveCamera, moving: boolean) {
+    this.slice = 0;
+    this.begin(camera, moving);
+    for (const p of parts) this.part(p, camera);
+    this.resolve(moving);
+  }
+
+  /** Dessine une tranche de la passe en cours. Renvoie vrai quand la passe vient de s'ajouter à l'image. */
+  advance(parts: T.Scene[][], camera: T.PerspectiveCamera): boolean {
+    if (this.slice === 0) this.begin(camera, false);
+    if (this.slice < parts.length) {
+      this.part(parts[this.slice++]!, camera);
+      return false;
+    }
+    this.slice = 0;
+    this.resolve(false);
+    return true;
+  }
+
+  /** Abandonne une passe commencée : la caméra vient de bouger. */
+  cancel() {
+    this.slice = 0;
   }
 
   /** Halo des lumières : à refaire quand l'image ou l'allumage change. */
   glow() {
-    this.bright.uniforms.b!.value = this.h[this.cur]!.textures[1];
+    this.bright.uniforms.b!.value = this.now.textures[1];
     this.draw(this.bright, this.blooms[0]!);
     for (let i = 1; i < this.blooms.length; i++) {
       this.down.uniforms.a!.value = this.blooms[i - 1]!.texture;
@@ -219,8 +273,8 @@ void main(){
   show(time: number, camera: T.PerspectiveCamera) {
     this.rays(camera);
     const c = this.composite.uniforms;
-    c.a!.value = this.h[this.cur]!.textures[0];
-    c.b!.value = this.h[this.cur]!.textures[1];
+    c.a!.value = this.now.textures[0];
+    c.b!.value = this.now.textures[1];
     this.blooms.forEach((b, i) => (c[`q${i}`]!.value = b.texture));
     c.t!.value = time;
     this.draw(this.composite, null);

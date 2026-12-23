@@ -23,6 +23,7 @@ uniform vec2 uJ2;       // petit décalage tiré à chaque passe, pour les flous
 vec3 octD(vec2 e){ vec3 v=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y);
   if(v.y<0.) v.xz=(1.-abs(v.zx))*vec2(v.x<0.?-1.:1.,v.z<0.?-1.:1.); return normalize(v); }
 out float vIce;
+invariant gl_Position;
 /** Place un point du monde à l'écran. Sous la glace, l'image ondule et se floute avec la hauteur. */
 vec4 place(vec3 w){
   vIce=1.;

@@ -16,14 +16,15 @@ export interface TreeOptions {
 
 /** Le sapin, sa neige, ses décorations, et leur double sous la glace. */
 export class Tree {
-  readonly real = new T.Group();
-  readonly mirror = new T.Group();
+  readonly real = new T.Scene();
+  readonly mirror = new T.Scene();
   readonly shadow = new T.Scene();
   /** Le sapin nu et enneigé, sans décorations : il sert de modèle à toute la forêt. */
   readonly bare = new T.Scene();
   readonly file: TreeFile;
   readonly needles: T.Mesh;
   readonly snow: T.Mesh;
+  private readonly leaf: ReturnType<typeof needleMaterials>;
 
   static async load(url: string, options: TreeOptions, onProgress?: (part: number) => void) {
     return new Tree(await loadTree(url, onProgress), options);
@@ -34,7 +35,7 @@ export class Tree {
     const count = Math.min(options.needles, file.needleMisc.length / 5);
     U.uL.value = lightVolume(file, file.bulbs, count);
 
-    const leaf = needleMaterials(file);
+    const leaf = (this.leaf = needleMaterials(file));
     const wood = woodMaterials();
     const frost = snowMaterials(file);
     const ball = baubleMaterials();
@@ -71,6 +72,17 @@ export class Tree {
     );
     this.shadow.add(mesh(gNeedles, leaf.depth), mesh(gSnow, frost.depth));
     this.bare.add(mesh(gSnow, frost.main), mesh(gTrunk, wood.trunk), mesh(gFew, leaf.thick));
+  }
+
+  /**
+   * Pendant un mouvement, on dessine moins d'aiguilles, un peu plus larges, et aucune derrière le tronc.
+   * À l'arrêt, elles reviennent toutes.
+   */
+  detail(part: number) {
+    const all = this.needles.geometry.index!.count;
+    this.needles.geometry.setDrawRange(0, Math.floor((all * part) / 6) * 6);
+    this.leaf.main.uniforms.uFat!.value = 1.15 / Math.pow(part, 0.7);
+    this.leaf.main.uniforms.uCull!.value = part < 1 ? -0.3 : -9;
   }
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */

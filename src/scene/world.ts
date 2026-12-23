@@ -6,25 +6,21 @@ import type { Layer } from './panorama';
 
 const ICE = 29; // taille de l'image de la glace, en mètres
 
-/** Ciel et lisière, lisibles dans n'importe quelle direction : fond, glace et boules s'en servent. */
-export const SKY = /* glsl */ `
-uniform sampler2D uFar,uNear; uniform vec4 uRing; // rayons puis hauteurs des deux lisières
+const SKY = /* glsl */ `
+const vec3 HAZE=vec3(.030,.052,.108);
 vec3 skyAt(vec3 d){
   float y=max(d.y,0.); vec3 c=mix(vec3(.027,.051,.108),vec3(.0030,.0074,.030),pow(smoothstep(-.02,.46,y),.72));
-  vec2 m=normalize(uMoonL.xz); float a=max(0.,dot(normalize(d.xz+1e-5),m)); return c*(1.+.55*pow(a,3.)*exp(-y*3.2)); }
-vec4 ring(sampler2D t,vec3 o,vec3 d,float R,float H,float lod){
-  float A=dot(d.xz,d.xz),B=dot(d.xz,o.xz),C=dot(o.xz,o.xz)-R*R; float s=(-B+sqrt(max(B*B-A*C,0.)))/A; vec3 p=o+d*s;
-  float v=p.y/H; if(v>1.||v<0.) return vec4(0.); vec4 c=textureLod(t,vec2(atan(p.z,p.x)/6.2831853+.5,v),lod); c.rgb/=max(c.a,1e-3); return vec4(c.rgb*c.rgb,c.a); }
-/** Tout ce qu'on voit au loin depuis o dans la direction d. */
-vec3 farAway(vec3 o,vec3 d,float lod){
-  vec3 c=skyAt(d); vec4 f=ring(uFar,o,d,uRing.x,uRing.z,lod); c=mix(c,f.rgb,f.a); f=ring(uNear,o,d,uRing.y,uRing.w,lod); c=mix(c,f.rgb,f.a);
-  float haze=exp(-max(d.y,0.)*26.); return mix(c,vec3(.030,.052,.108),haze*.55); }
+  vec2 m=normalize(uMoonL.xz); float a=max(0.,dot(normalize(d.xz+1e-5),m)); c*=1.+.55*a*a*a*exp(-y*3.2);
+  return mix(c,HAZE,.55*exp(-y*26.)); }
 `;
 
-/** Fissures, givre et congères : calculés une seule fois dans une image, car très coûteux. */
+/**
+ * Toute la surface du lac, calculée une seule fois dans une image, car très coûteuse.
+ * Rouge et vert : distance aux grandes et aux petites fissures. Bleu : neige posée. Alpha : givre.
+ */
 function bakeIce(r: T.WebGLRenderer, size: number): T.Texture {
   const target = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
-  target.texture.anisotropy = 8;
+  target.texture.anisotropy = 4;
   const m = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.RawShaderMaterial({
@@ -37,11 +33,17 @@ vec2 h22(vec2 p){ vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); a+=dot(a,a.
 float crack(vec2 x){ vec2 n=floor(x),f=fract(x),mr=vec2(0),mg=vec2(0); float md=8.;
   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){ vec2 g=vec2(i,j),q=g+h22(n+g)-f; float d=dot(q,q); if(d<md){ md=d; mr=q; mg=g; } }
   md=8.; for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){ vec2 g=mg+vec2(i,j),q=g+h22(n+g)-f; if(dot(mr-q,mr-q)>1e-5) md=min(md,dot(.5*(mr+q),normalize(q-mr))); } return md; }
-void main(){ vec2 P=(u-.5)*${ICE.toFixed(1)}; vec2 b=vec2(n2(P*.55),n2(P*.55+17.)),e=vec2(n2(P*6.),n2(P*6.+9.));
-  float c1=crack(P*.30+.20*b+.018*e+3.),c2=crack(P*1.05+.16*b+.03*e+9.);
-  float r=length(P); float drift=smoothstep(.50,.64,fb(P*vec2(.55,.8)+vec2(4.,1.))+.17*smoothstep(8.,14.,r)-.34*(1.-smoothstep(5.5,9.5,r)));
+void main(){ vec2 P=(u-.5)*${ICE.toFixed(1)}; float r=length(P);
+  vec2 b=vec2(n2(P*.55),n2(P*.55+17.)),e=vec2(n2(P*6.),n2(P*6.+9.)); float some=n2(P*.8+3.),thin=n2(P*2.7+40.),fine=.55*n2(P*31.)+.45*n2(P*67.);
+  // Distances en mètres. Là où la fissure doit s'effacer, on l'éloigne : elle s'amincit toute seule.
+  float c1=crack(P*.30+.20*b+.018*e+3.)/.30+.011*(1.-smoothstep(.18,.75,some))+.0035*(1.-thin);
+  float c2=crack(P*1.05+.16*b+.03*e+9.)/1.05+.013*(1.-smoothstep(.52,.86,some)*(.4+.6*thin));
+  float drift=smoothstep(.50,.64,fb(P*vec2(.55,.8)+vec2(4.,1.))+.17*smoothstep(8.,14.,r)-.34*(1.-smoothstep(5.5,9.5,r)));
+  float shore=smoothstep(10.8,13.6,r+2.2*n2(P*.35)),skirt=smoothstep(.10,.62,(2.25-r)*.62+1.3*(drift*.4+fb(P*2.4+31.)-.5)+.35*(fine-.5));
+  float snow=max(max(drift*smoothstep(.25,.75,fine+.35*drift+.2),shore),skirt*.96);
   vec2 wd=vec2(dot(P,vec2(.8,.6)),dot(P,vec2(-.6,.8))); float frost=clamp(.75*smoothstep(.46,.80,fb(P*1.3+9.))+.75*smoothstep(.52,.74,fb(wd*vec2(.42,2.1)+20.)),0.,1.);
-  o=vec4(min(1.,5.*c1),min(1.,5.*c2),drift,frost); }`,
+  frost*=(.10+.16*smoothstep(3.,9.,r))*3.6;
+  o=vec4(min(1.,c1/.12),min(1.,c2/.12),snow,frost); }`,
     }),
   );
   m.frustumCulled = false;
@@ -51,6 +53,30 @@ void main(){ vec2 P=(u-.5)*${ICE.toFixed(1)}; vec2 b=vec2(n2(P*.55),n2(P*.55+17.
   r.render(s, new T.Camera());
   r.setRenderTarget(null);
   return target.texture;
+}
+
+/** Une lisière : un cylindre autour du lac, tapissé de l'image composée au chargement. */
+function ringGeometry(layer: Layer): T.BufferGeometry {
+  const sides = 96;
+  const rows = 3;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= rows; i++)
+    for (let j = 0; j <= sides; j++) {
+      const a = (j / sides - 0.5) * Math.PI * 2;
+      pos.push(Math.cos(a) * layer.radius, (i / rows) * layer.height, Math.sin(a) * layer.radius);
+      uv.push(j / sides, i / rows);
+      if (i && j) {
+        const o = i * (sides + 1) + j;
+        idx.push(o - 1, o - sides - 2, o, o - sides - 2, o - sides - 1, o);
+      }
+    }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
 }
 
 /** Îlot de neige sous le sapin : bosses, crêtes de vent, léger creux autour du tronc. */
@@ -110,7 +136,7 @@ const MIST = 'vec3 mist(vec3 S,float d){ return mix(S,vec3(.026,.046,.098),smoot
 
 /** Lueur d'ensemble du sapin sur ce qui l'entoure. */
 const POOL = /* glsl */ `
-vec3 pool(vec3 P){ float r=length(P.xz); return vec3(1.,.52,.20)*(.050*exp(-r*r*.16)+.115*exp(-r*r*.95)); }
+vec3 pool(vec3 P){ float r=dot(P.xz,P.xz); return vec3(1.,.52,.20)*(.050*exp(-r*.16)+.115*exp(-r*.95)); }
 `;
 
 /** Berge : un talus de neige irrégulier tout autour du lac, qui cache le pied de la forêt. */
@@ -141,86 +167,101 @@ function shoreGeometry(): T.BufferGeometry {
 }
 
 export class World {
-  readonly group = new T.Group();
-  readonly uniforms: Record<string, T.IUniform>;
+  /** Ce qui est derrière le sapin : ciel, forêt, berge, îlot. */
+  readonly back = new T.Scene();
+  /** Ce que la glace réfléchit au loin, puis le givre et la neige posés dessus. */
+  readonly under = new T.Scene();
+  readonly ice = new T.Scene();
 
   constructor(r: T.WebGLRenderer, layers: Layer[], iceSize: number) {
-    const [far, near] = layers as [Layer, Layer];
-    this.uniforms = {
-      uFar: { value: far.texture },
-      uNear: { value: near.texture },
-      uRing: { value: new T.Vector4(far.radius, near.radius, far.height, near.height) },
-      uIce: { value: bakeIce(r, iceSize) },
-    };
-    const uniforms = this.uniforms;
+    const ice = { uIce: { value: bakeIce(r, iceSize) } };
+    const blend = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
+    const both = { side: T.DoubleSide } as const;
+    const shape = 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(position); }';
 
-    // Ciel, étoiles et lisières.
-    const back = material({
-      uniforms,
-      params: { depthTest: false, depthWrite: false },
+    // Ciel et étoiles, au fond de tout.
+    const sky = material({
+      params: { depthWrite: false },
       vertex: 'in vec3 position; uniform mat4 uIVP; out vec3 vD; void main(){ vIce=1.; vec4 p=uIVP*vec4(position.xy,1.,1.); vD=p.xyz/p.w-uEye; gl_Position=vec4(position.xy,1.,1.); }',
       fragment: /* glsl */ `in vec3 vD; ${NOISE}${LIGHT}${SKY}${HALO}
-void main(){ vec3 d=normalize(vD); vec3 c=farAway(uEye,d,0.);
+void main(){ vec3 d=normalize(vD); vec3 c=skyAt(d);
   if(d.y>.05){ vec3 q=d*170.; vec3 i=floor(q); float h=h1(i); if(h>.991){ vec3 f=q-i-.5+.5*(vec3(h1(i+3.),h1(i+7.),h1(i+11.))-.5); float m=(h-.991)/.009; c+=mix(vec3(.55,.70,1.),vec3(1.,.86,.70),h1(i+19.))*smoothstep(.13+.10*m,.0,length(f))*(.06+.80*m*m*m)*smoothstep(.07,.30,d.y); } }
   put(c,halo(uEye,d)*.55); }`,
     });
-    this.group.add(mesh(new T.PlaneGeometry(2, 2), back, -5));
+    this.back.add(mesh(new T.PlaneGeometry(2, 2), sky, 0));
 
-    // Glace : ce qu'elle réfléchit d'abord, puis le givre posé dessus.
-    const disc = new T.CircleGeometry(15.8, 96);
-    disc.rotateX(-Math.PI / 2);
-    const plane = 'in vec3 position; out vec3 vP; void main(){ vP=position; gl_Position=place(position); }';
-    const under = material({
-      uniforms,
-      params: { depthWrite: false },
-      vertex: plane,
-      fragment: /* glsl */ `in vec3 vP; ${NOISE}${LIGHT}${SKY}${HALO}
-void main(){ vec3 D=normalize(vP-uEye); float F=.04+.96*pow(1.-clamp(-D.y,0.,1.),5.);
-  vec3 R=vec3(D.x,-D.y,D.z); R.y*=1.+uJ2.x*60.; R.xz+=vec2(-R.z,R.x)*uJ2.y*5.;
-  vec3 c=vec3(.0016,.0042,.0090)+farAway(vP,normalize(R),1.)*F*.80; put2(c,vec3(0.),halo(vP,normalize(vec3(D.x,-D.y,D.z)))*(.7+1.1*F)); }`,
+    const trees = (layer: Layer, mirror: boolean) =>
+      material({
+        mirror,
+        uniforms: { uT: { value: layer.texture }, uLod: { value: mirror ? 1.6 : 0 } },
+        params: { ...both, ...blend },
+        vertex: 'in vec3 position; in vec2 uv; out vec2 u; out vec3 vP; void main(){ u=uv; vP=position; vec3 p=position; if(uMir<0.) p.y*=1.+uJ2.x*75.; gl_Position=place(p); }',
+        fragment: /* glsl */ `in vec2 u; in vec3 vP; uniform sampler2D uT; uniform float uLod;
+void main(){ vec4 c=texture(uT,u,uLod); if(c.a<.004) discard; vec3 e=c.rgb/c.a; e*=e; vec3 d=vP-uEye; e=mix(e,vec3(.030,.052,.108),.55*exp(-abs(d.y)/length(d)*26.));
+  if(uMir<0.) e=vec3(.0016,.0042,.0090)+e*vIce*.80; oS=vec4(e*c.a,c.a); oG=vec4(0.); }`,
+      });
+    layers.forEach((layer, i) => {
+      const g = ringGeometry(layer);
+      this.back.add(mesh(g, trees(layer, false), 1 + i));
+      this.under.add(mesh(g, trees(layer, true), 1 + i));
     });
-    this.group.add(mesh(disc, under, -4));
-    const frost = material({
-      uniforms,
-      vertex: plane,
-      fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}${MIST}
-void main(){ vec4 b=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5); vec3 V=normalize(uEye-vP); float dist=length(uEye-vP),r=length(vP.xz);
-  // Les fissures plongent dans l'épaisseur : on les relit un peu plus bas, le long du regard.
-  vec2 dive=-V.xz/max(V.y+.35,.2); vec4 b2=texture(uIce,(vP.xz+dive*.016)/${ICE.toFixed(1)}+.5),b3=texture(uIce,(vP.xz+dive*.040)/${ICE.toFixed(1)}+.5);
-  float w=.0016+.00085*dist,m1=max(0.,b.r*.667-.0032),m2=max(0.,b.g*.19-.0042); float some=n2(vP.xz*.8+3.); float thin=n2(vP.xz*2.7+40.); float k1=(1.-smoothstep(.1*w,w*(.35+.75*thin),m1))*(.12+.88*smoothstep(.18,.75,some)),k2=(1.-smoothstep(.1*w,w*.7,m2))*smoothstep(.52,.86,some)*(.3+.7*thin);
-  float wall=(1.-smoothstep(.002,.022,b2.r*.667))*.30*some+(1.-smoothstep(.004,.034,b3.r*.667))*.14*some;
-  float grain=texture(uGrain,vec3(vP.xz*1.7,.3)).a; float fog=b.a*(.10+.16*smoothstep(3.,9.,r))*(.3+1.4*grain);
-  float shore=smoothstep(10.8,13.6,r+2.2*n2(vP.xz*.35)); float skirt=smoothstep(.10,.62,(2.25-r)*.62+1.3*(b.b*.4+fb(vP.xz*2.4+31.)-.5)+.35*(grain-.5)); float drift=max(max(b.b*smoothstep(.25,.75,grain+.35*b.b+.2),shore),skirt*.96);
-  float cov=clamp(max(drift*.97,max(k1*.52+k2*.20,wall)+fog),0.,.985); if(cov<dither()) discard;
-  vec3 S,G; vec3 N=snowBump(vP,vec3(0,1,0),.55); snowLit(vP,N,.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G);
-  float solid=clamp(drift*1.3,0.,1.); S*=mix(.42,.55,solid); S=mist(S,dist);
-  vec3 up=vec3(1.,.50,.17)*(k1+k2*.35+wall*.8+fog*.25)*exp(-r*.62)*1.7;
-  put2(S,pool(vP)*(.55+.45*solid),up*(1.-solid)); }`,
-    });
-    this.group.add(mesh(disc, frost, 1));
 
-    // Îlot, et son double sous la glace.
     const island = islandGeometry();
     const snow = (mirror: boolean) =>
       material({
         mirror,
-        uniforms,
-        params: { side: T.DoubleSide },
-        vertex: 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(position); }',
+        params: both,
+        vertex: shape,
         fragment: /* glsl */ `in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}
 void main(){ if(vP.y<.0035+.010*n2(vP.xz*19.)) discard; float r=length(vP.xz); vec3 V=normalize(uEye-vP),N=snowBump(vP,normalize(vN),.8),S,G;
   float sky=mix(.16,.95,smoothstep(.15,1.25,r)); snowLit(vP,N,sky,moonVis(vP+N*.005,uJ2),V,S,G);
   put(S*.86,(G*1.2+pool(vP)*(.65+.35*N.y)*1.5)*(uMir<0.?.45:1.)); }`,
       });
-    this.group.add(mesh(island, snow(false), 0), mesh(island, snow(true), 0));
-
     const bank = material({
-      uniforms,
-      params: { side: T.DoubleSide },
-      vertex: 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(position); }',
+      params: both,
+      vertex: shape,
       fragment: /* glsl */ `in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}${SNOW_LIGHT}${MIST}
 void main(){ vec3 V=normalize(uEye-vP),N=snowBump(vP*vec3(.10,.2,.10),normalize(vN),.34),S,G; snowLit(vP,N,.8,1.,V,S,G); put(mist(S*.55,length(uEye-vP)),vec3(0.)); }`,
     });
-    this.group.add(mesh(shoreGeometry(), bank, 0));
+    this.back.add(mesh(island, snow(false), -2), mesh(shoreGeometry(), bank, -1));
+    this.under.add(mesh(island, snow(true), 4));
+
+    // La glace elle-même : sombre, elle rend le ciel d'autant mieux qu'on la regarde de biais.
+    const disc = new T.CircleGeometry(15.8, 96);
+    disc.rotateX(-Math.PI / 2);
+    const plane = 'in vec3 position; out vec3 vP; void main(){ vP=position; gl_Position=place(position); }';
+    const water = material({
+      params: { depthWrite: false },
+      vertex: plane,
+      fragment: /* glsl */ `in vec3 vP; ${LIGHT}${SKY}${HALO}
+void main(){ vec3 D=normalize(vP-uEye); vec3 R=vec3(D.x,-D.y,D.z); float F=1.-clamp(R.y,0.,1.); F=.04+.96*F*F*F*F*F;
+  put2(vec3(.0016,.0042,.0090)+skyAt(R)*F*.80,vec3(0.),halo(vP,R)*(.7+1.1*F)); }`,
+    });
+    this.under.add(mesh(disc, water, 0));
+
+    // Neige posée sur la glace : opaque, bords rongés.
+    const drift = material({
+      uniforms: ice,
+      vertex: plane,
+      fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}${MIST}
+void main(){ float a=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5).b; if(a<.02||a<dither()) discard; vec3 V=uEye-vP; float dist=length(V); V/=dist; vec3 S,G;
+  snowLit(vP,snowBump(vP,vec3(0,1,0),.55),.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G); put2(mist(S*.55,dist),pool(vP),vec3(0.)); }`,
+    });
+    // Givre et fissures : un voile, le reflet continue de briller à travers.
+    const frost = material({
+      uniforms: ice,
+      params: { ...blend, depthFunc: T.LessDepth },
+      vertex: plane,
+      fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; uniform highp sampler3D uGrain; ${LIGHT}${POOL}${MIST}
+void main(){ vec2 uv=vP.xz/${ICE.toFixed(1)}+.5; vec4 b=texture(uIce,uv); vec3 V=uEye-vP; float dist=length(V); V/=dist;
+  float w=.0016+.00085*dist,k=(1.-smoothstep(.1*w,w,b.r*.12-.003))*.52+(1.-smoothstep(.1*w,w*.7,b.g*.12-.004))*.20;
+  // Les fissures plongent dans l'épaisseur : on les relit un peu plus bas, le long du regard.
+  float deep=1.-smoothstep(.003,.030,texture(uIce,uv-V.xz/max(V.y+.35,.2)*${(0.028 / ICE).toFixed(6)}).r*.12);
+  float fog=b.a*.28*(.3+1.4*texture(uGrain,vec3(vP.xz*1.7,.3)).a),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
+  float sh=moonVis(vP+vec3(0,.004,0),uJ2); vec3 S=vec3(.80,.85,.92)*(uAmb*.93+uMoonC*.36*sh+uMoonC*vec3(.05,.09,.16)*(.35+.65*sh))*.42;
+  float r2=dot(vP.xz,vP.xz); vec3 up=vec3(1.,.50,.17)*(k+deep*.2+fog*.25)*exp(-sqrt(r2)*.62)*1.7;
+  oS=vec4(mist(S,dist)*a,a); oG=vec4(pool(vP)*.55*a+up,dot(up,LUM)); }`,
+    });
+    this.ice.add(mesh(disc, drift, 0), mesh(disc, frost, 1));
   }
 }

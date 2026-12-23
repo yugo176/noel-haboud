@@ -1,0 +1,224 @@
+import * as T from 'three';
+import { Pipeline } from './render/pipeline';
+import { densityFor, LEVELS, levelFor, PROBE, Watch, type Quality } from './render/quality';
+import { M, U } from './render/shared';
+import { Flakes } from './scene/flakes';
+import { FRAMES, Orbit } from './scene/orbit';
+import { forest } from './scene/panorama';
+import { World } from './scene/world';
+import { get, on, set } from './state';
+import { Crack } from './story/crack';
+import { Story } from './story/story';
+import { Tree } from './tree/tree';
+import { gestures } from './ui/pointer';
+
+const STAR = 2.8; // hauteur de l'étoile
+
+/** La scène : elle dessine, écoute les gestes et suit l'histoire. */
+export class Stage {
+  readonly renderer: T.WebGLRenderer;
+  readonly camera = new T.PerspectiveCamera(34, 1, 0.05, 120);
+  readonly orbit = new Orbit(this.camera);
+  readonly pipe: Pipeline;
+  readonly story = new Story();
+  readonly crack = new Crack();
+  readonly flakes = new Flakes(420);
+  tree!: Tree;
+  world!: World;
+  parts: T.Scene[][] = [];
+  quality: Quality = LEVELS[PROBE]!;
+  level = PROBE;
+  /** Taille imposée pour les captures ; sinon, celle de la fenêtre. */
+  size: [number, number] | null = null;
+  auto = true;
+  limit = 64;
+  time = 0;
+  fall = 0;
+  private last = 0;
+  private wave = 0;
+  private watch = new Watch();
+  private calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    this.renderer.autoClear = false;
+    this.renderer.outputColorSpace = T.LinearSRGBColorSpace;
+    this.renderer.toneMapping = T.NoToneMapping;
+    this.pipe = new Pipeline(this.renderer);
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => location.reload());
+  }
+
+  async load(onProgress: (part: number) => void) {
+    this.tree = await Tree.load('/models/sapin.bin', { needles: 118_000, mirrorNeedles: 41_000, shadow: 2048 }, onProgress);
+    this.tree.bakeShadow(this.renderer, 2048);
+    const big = Math.min(4096, this.renderer.capabilities.maxTextureSize);
+    this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
+    // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
+    this.parts = [[this.tree.real], [this.world.back, this.world.under, this.tree.mirror, this.world.ice]];
+    Object.assign(this.orbit, FRAMES.opening);
+    this.resize();
+    this.level = levelFor(this.measure(5));
+    this.quality = LEVELS[this.level]!;
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    this.listen();
+  }
+
+  get aspect() {
+    const [w, h] = this.size ?? [innerWidth, innerHeight];
+    return w / h;
+  }
+
+  resize() {
+    const [w, h] = this.size ?? [innerWidth, innerHeight];
+    const k = this.size ? 1 : densityFor(this.quality, w, h, devicePixelRatio);
+    this.pipe.resize(Math.round(w * k), Math.round(h * k), this.quality.inner, this.quality.outer);
+  }
+
+  /** Met à jour l'œil, des deux côtés de la glace. */
+  aim() {
+    U.uEye.value.copy(this.camera.position);
+    M.uEye.value.copy(this.camera.position).setY(-this.camera.position.y);
+  }
+
+  /** Temps d'une image de rotation, en millisecondes : on attend que la puce ait vraiment fini. */
+  measure(n: number) {
+    const gl = this.renderer.getContext();
+    const px = new Uint8Array(4);
+    const run = (k: number) => {
+      for (let i = 0; i < k; i++) {
+        this.orbit.update(0, this.aspect);
+        this.aim();
+        this.draw(true);
+        this.pipe.glow();
+        this.show();
+      }
+      this.renderer.setRenderTarget(null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    };
+    run(3);
+    const t = performance.now();
+    run(n);
+    return (performance.now() - t) / n;
+  }
+
+  /** Dessine la scène entière, d'un coup. */
+  draw(moving: boolean) {
+    this.tree.detail(moving ? this.quality.detail : 1);
+    this.pipe.accumulate(this.parts, this.camera, moving);
+  }
+
+  start() {
+    this.last = performance.now();
+    set('phase', 'ouverture');
+    const loop = (now: number) => {
+      if (this.auto) this.step(now);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  step(now: number) {
+    const gap = now - this.last;
+    const dt = Math.min(0.05, gap / 1000);
+    this.last = now;
+    this.time += dt;
+    const relit = this.story.update(dt);
+    this.fall += dt * this.story.snow * (this.calm.matches ? 0.35 : 1);
+    this.wave = (this.wave + dt / 3.4) % 1;
+    const moving = this.orbit.update(dt, this.aspect);
+    this.aim();
+    let fresh = false;
+    if (moving) {
+      this.draw(true);
+      fresh = true;
+    } else if (this.pipe.samples < this.limit) {
+      if (this.quality.slices) {
+        this.tree.detail(1);
+        fresh = this.pipe.advance(this.parts, this.camera);
+      } else {
+        this.draw(false);
+        fresh = true;
+      }
+      fresh &&= this.pipe.samples < 8 || this.pipe.samples % 8 === 0;
+    }
+    this.light();
+    if (fresh || relit) this.pipe.glow();
+    this.show();
+    if (this.watch.tick(gap, moving) && this.level > 0) {
+      this.quality = LEVELS[--this.level]!;
+      this.resize();
+    }
+  }
+
+  /** Reporte l'histoire sur la lumière. */
+  private light() {
+    const { lit, composite } = this.pipe;
+    lit.uFront.value = this.story.front;
+    lit.uSpark.value = this.story.spark;
+    lit.uBelow.value.set(-9, this.story.depth);
+    composite.uniforms.uGlow!.value = 1 + this.story.flash * 1.1;
+  }
+
+  show() {
+    const { pipe, renderer, camera, story } = this;
+    pipe.show(this.time, camera);
+    const spot = this.spot();
+    const calling = get('phase') === 'ouverture';
+    if (calling) this.crack.invite(spot.x, spot.z);
+    this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
+    this.flakes.material.uniforms.uFall!.value = this.fall;
+    this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front);
+  }
+
+  /** Point du lac où l'on voit l'étoile du reflet : c'est là qu'on invite à poser le doigt. */
+  private spot() {
+    const e = this.camera.position;
+    const k = STAR / (e.y + STAR);
+    return { x: e.x * k, z: e.z * k };
+  }
+
+  /** Point du lac sous le doigt, ou rien si l'on vise le ciel, le sapin ou la berge. */
+  private touch(x: number, y: number) {
+    const b = this.canvas.getBoundingClientRect();
+    const ray = new T.Vector3(((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2, 0.5).unproject(this.camera).sub(this.camera.position).normalize();
+    if (ray.y > -0.02) return null;
+    const p = ray.multiplyScalar(-this.camera.position.y / ray.y).add(this.camera.position);
+    const r = Math.hypot(p.x, p.z);
+    return r > 1.9 && r < 11.5 ? { x: p.x, z: p.z } : null;
+  }
+
+  private listen() {
+    const { orbit, story } = this;
+    gestures(this.canvas, {
+      press: (x, y) => {
+        story.touch();
+        if (get('phase') !== 'ouverture') return;
+        const p = this.touch(x, y) ?? this.spot();
+        this.crack.aim(p.x, p.z, Math.floor(performance.now()));
+        story.press();
+      },
+      release: () => story.release(),
+      cancel: () => story.release(),
+      turn: (dx, dy) => {
+        story.touch();
+        if (get('phase') === 'appel') return;
+        orbit.push(dx * 2.6, dy * 2.2);
+      },
+      hold: (active) => orbit.hold(active),
+      zoom: (k) => {
+        story.touch();
+        if (get('phase') !== 'appel') orbit.zoomBy(k);
+      },
+    });
+    on('phase', (phase) => {
+      if (phase === 'appel' && story.alone) {
+        const p = this.spot();
+        this.crack.aim(p.x, p.z, 7);
+      }
+      // Une fois l'étoile allumée, on s'approche doucement.
+      if (phase === 'allume') orbit.glide(FRAMES.rest, this.calm.matches ? 0 : 5);
+    });
+  }
+}

@@ -15,6 +15,7 @@ export class Orbit {
   private wantZoom = 1;
   private drag = false;
   private last = '';
+  private path: { from: Frame; to: Partial<Frame>; t: number; time: number } | null = null;
 
   constructor(readonly camera: T.PerspectiveCamera) {}
 
@@ -27,12 +28,29 @@ export class Orbit {
     this.drag = active;
   }
 
+  /** Glisse vers un autre cadrage, sans à-coup. */
+  glide(to: Partial<Frame>, time: number) {
+    this.path = { from: { target: this.target, tall: this.tall, wide: this.wide, height: this.height }, to, t: 0, time };
+    if (time <= 0) this.follow(1);
+  }
+
+  private follow(dt: number) {
+    const p = this.path;
+    if (!p) return;
+    p.t = p.time > 0 ? Math.min(1, p.t + dt / p.time) : 1;
+    const k = p.t * p.t * p.t * (p.t * (p.t * 6 - 15) + 10);
+    for (const key of Object.keys(p.to) as (keyof Frame)[]) this[key] = p.from[key] + (p.to[key]! - p.from[key]) * k;
+    if (p.t >= 1) this.path = null;
+  }
+
   zoomBy(k: number) {
     this.wantZoom = Math.max(1, Math.min(3.4, this.wantZoom * k));
   }
 
   /** Avance d'une image. Renvoie vrai tant que la caméra bouge. */
   update(dt: number, aspect: number): boolean {
+    this.follow(dt);
+    if (this.lift && this.path) delete this.path.to.height;
     this.angle -= this.spin;
     this.height = Math.max(0.22, Math.min(2.3, this.height + this.lift));
     if (this.drag) {
@@ -74,9 +92,18 @@ export class Orbit {
 }
 
 /** Cadrages de la page : hauteur visée, puis demi-hauteur et demi-largeur à montrer, en mètres. */
+export interface Frame {
+  target: number;
+  tall: number;
+  wide: number;
+  height: number;
+}
+
 export const FRAMES = {
   /** Le sapin éteint et tout son reflet. */
   opening: { target: -0.05, tall: 3.2, wide: 1.32, height: 0.9 },
   /** Le sapin seul, posé sur la glace. */
   tree: { target: 0.905, tall: 2.2, wide: 1.24, height: 0.8 },
+  /** Le sapin allumé, avec un bon morceau de son reflet : la vue de repos. */
+  rest: { target: 0.62, tall: 2.5, wide: 1.26, height: 0.92 },
 };

@@ -44,7 +44,7 @@ export function needleGeometry(tree: TreeFile, count: number): T.BufferGeometry 
 
 const SHAPE = /* glsl */ `
 in vec4 aPos; in vec3 aDir; in vec4 aMix;
-uniform vec3 uLo; uniform float uSize,uFat,uLong;
+uniform vec3 uLo; uniform float uSize,uFat,uLong,uCull;
 vec3 T_,N_,P_; float along;
 /** Reconstruit le coin d'une aiguille en losange, un peu tournée vers le regard. */
 void needle(vec3 eye){
@@ -65,13 +65,15 @@ uniform float uSnow;
 out vec3 vS; out vec3 vG;
 ${SHAPE}
 void main(){
+  // Aiguilles cachées derrière l'arbre : inutile de les éclairer.
+  if(dot(uLo.xz+aPos.xz*uSize,normalize(uEye.xz))<uCull){ vS=vG=vec3(0.); vIce=1.; gl_Position=vec4(2.,2.,2.,1.); return; }
   needle(uEye); vec3 P=P_; float sky=aMix.x,see=aMix.y,frost=aMix.z*uSnow,rn=aMix.w;
   vec3 V=normalize(uEye-P);
   vec3 crown=normalize(vec3(P.x,.42*length(P.xz)+.03,P.z));
   vec3 N=normalize(mix(N_,crown,.5));
   // Aiguilles plus sombres et brunes à l'intérieur, plus claires au bout des rameaux.
   vec3 alb=mix(vec3(.026,.060,.040),vec3(.066,.135,.074),rn*rn*.65+.35*along); alb=mix(vec3(.020,.026,.018),alb,smoothstep(.02,.22,see));
-  float powder=uSnow*smoothstep(.35,.95,sky*1.15+.5*n3(P*16.)-.25)*smoothstep(.0,.6,N_.y+.35)*.5;
+  float powder=uSnow*smoothstep(.35,.95,sky*1.15+.5*fract(rn*7.31+P.x*9.)-.25)*smoothstep(.0,.6,N_.y+.35)*.5;
   float white=clamp(max(frost*.85,powder),0.,.9);
   alb=mix(alb,vec3(.60,.66,.74),white);
   float sh=moonVis(P+T_*.004,uJ2);
@@ -91,12 +93,12 @@ const FRAGMENT = /* glsl */ `in vec3 vS; in vec3 vG; void main(){ put(vS,vG); }`
 const DEPTH_VERTEX = /* glsl */ `${SHAPE} void main(){ needle(uEye); gl_Position=place(P_); }`;
 
 export function needleMaterials(tree: TreeFile) {
-  const shape = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size }, uLong: { value: 1 } };
+  const shape = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size }, uLong: { value: 1 }, uCull: { value: -9 } };
   const uSnow = { value: 1 };
   const params = { side: T.DoubleSide };
   return {
     uSnow,
-    main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uSnow }, params }),
+    main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uCull: { value: -9 }, uSnow }, params }),
     mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uSnow: { value: 0 } }, mirror: true, params }),
     thick: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 2.4 }, uSnow: { value: 1 } }, params }),
     depth: material({ vertex: DEPTH_VERTEX, fragment: 'void main(){ oS=vec4(1.); oG=vec4(1.); }', uniforms: { ...shape, uFat: { value: 1 } }, params }),

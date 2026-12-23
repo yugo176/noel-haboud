@@ -1,0 +1,126 @@
+import * as T from 'three';
+import { LEVELS } from './render/quality';
+import { FRAMES } from './scene/orbit';
+import { get, set } from './state';
+import type { Stage } from './stage';
+
+type Look = Partial<Record<'angle' | 'zoom' | 'target' | 'tall' | 'wide' | 'height', number>> & { front?: number; depth?: number };
+
+/** Outils de mise au point, absents de la version publiée : captures et mesures depuis la console. */
+export function install(stage: Stage) {
+  const { pipe, orbit, canvas, renderer } = stage;
+  const grab = async (name: string) => {
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.93));
+    await fetch(`/__shot?name=${name}`, { method: 'POST', body: blob });
+    return name;
+  };
+  const look = ({ front = 9, depth = 9, ...o }: Look, w: number, h: number) => {
+    stage.auto = false;
+    stage.size = [w, h];
+    const k = Math.min(innerWidth / w, innerHeight / h);
+    canvas.style.width = `${w * k}px`;
+    canvas.style.height = `${h * k}px`;
+    Object.assign(orbit, { zoom: 1, angle: 0.5, ...FRAMES.tree, ...o });
+    Object.assign(orbit, { wantZoom: orbit.zoom, path: null });
+    pipe.lit.uFront.value = front;
+    pipe.lit.uBelow.value.set(-9, depth);
+    pipe.lit.uSpark.value = 0;
+    stage.story.front = front;
+    stage.time = stage.fall = 41.3;
+    stage.resize();
+    orbit.update(0, stage.aspect);
+    stage.aim();
+  };
+  const turn = (n: number, moving: boolean, speed = 0) => {
+    for (let i = 0; i < n; i++) {
+      orbit.angle += speed;
+      orbit.update(0, stage.aspect);
+      stage.aim();
+      stage.draw(moving);
+    }
+  };
+  const end = () => {
+    pipe.glow();
+    stage.show();
+  };
+  Object.assign(window, {
+    app: {
+      T, FRAMES, LEVELS, stage, get, set, grab,
+      /** Rend une image finie et l'enregistre dans .tmp/shots. */
+      async save(name: string, o: Look = {}, n = 64, w = 1536, h = 864) {
+        look(o, w, h);
+        turn(n, false);
+        end();
+        return grab(name);
+      },
+      /** Enregistre l'image vue pendant une rotation, puis juste après l'arrêt. */
+      async turn(name: string, o: Look = {}, speed = 0.006, w = 1536, h = 864) {
+        look(o, w, h);
+        turn(8, false);
+        turn(24, true, speed);
+        end();
+        await grab(`${name}-tourne`);
+        turn(4, false);
+        end();
+        return grab(`${name}-arret`);
+      },
+      level(i: number) {
+        stage.quality = LEVELS[i]!;
+        stage.resize();
+      },
+      /**
+       * Temps d'une image sur la puce graphique, en millisecondes.
+       * On enchaîne n images sans attendre, sinon la puce ralentit entre deux et la mesure est fausse.
+       */
+      bench({ moving = false, n = 24, hide = [] as T.Object3D[], w = 1536, h = 864, only = 'tout', o = {} as Look } = {}) {
+        look(o, w, h);
+        const gl = renderer.getContext();
+        const px = new Uint8Array(4);
+        const run = (k: number) => {
+          for (let i = 0; i < k; i++) {
+            if (only === 'tout' || only === 'image') turn(1, moving, moving ? 0.004 : 0);
+            if (only === 'tout' || only === 'halo') pipe.glow();
+            if (only === 'tout' || only === 'fin') stage.show();
+          }
+          renderer.setRenderTarget(null);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        };
+        hide.forEach((x) => (x.visible = false));
+        run(6);
+        const t0 = performance.now();
+        run(n);
+        const t1 = performance.now();
+        hide.forEach((x) => (x.visible = true));
+        return +((t1 - t0) / n).toFixed(2);
+      },
+      /** Rejoue l'allumage image par image et enregistre quelques instants. */
+      async film(name: string, at: number[], o: Look = {}, w = 1536, h = 864) {
+        look({ ...FRAMES.opening, front: -1, ...o }, w, h);
+        turn(48, false);
+        stage.story.again();
+        const p = { x: 0, z: 0 };
+        const e = stage.camera.position;
+        const k = 2.8 / (e.y + 2.8);
+        p.x = e.x * k;
+        p.z = e.z * k;
+        stage.crack.aim(p.x, p.z, 7);
+        let t = 0;
+        let now = performance.now();
+        const orbitGlide = orbit.glide;
+        orbit.glide = () => {};
+        Object.assign(stage, { last: now, limit: 0 });
+        stage.story.press();
+        for (const stop of at) {
+          for (; t < stop; t += 1 / 60) {
+            now += 1000 / 60;
+            if (t >= 2.6) stage.story.release();
+            stage.step(now);
+          }
+          await grab(`${name}-${stop.toFixed(1).replace('.', '_')}`);
+        }
+        orbit.glide = orbitGlide;
+        stage.limit = 64;
+      },
+    },
+  });
+}
