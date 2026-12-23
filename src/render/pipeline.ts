@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { NOISE } from './glsl';
 import { FULL, U } from './shared';
 
 const HF = { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter } as const;
@@ -29,7 +30,7 @@ export function halton(i: number, b: number): number {
 const LIT = /* glsl */ `
 uniform vec3 uRay0,uRayX,uRayY,uCam; uniform float uFront,uSpark; uniform vec2 uBelow;
 float axisHeight(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam.y-d.y*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
-vec3 lit(vec4 g,vec2 u){ float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); float h=axisHeight(u);
+vec3 lit(vec4 g,vec2 u){ if(uFront>8.&&uBelow.y>8.) return g.rgb; float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); float h=axisHeight(u);
   float n=.05*sin(u.x*61.)*sin(h*23.); float up=smoothstep(uFront+.05,uFront-.07,h+n);
   float edge=exp(-pow((h+n-uFront+.05)*11.,2.))*uSpark*smoothstep(.02,.25,dot(g.rgb,vec3(.3,.6,.1))); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+.06,uBelow.y-.06,-h+n);
   // Au-dessus de la glace, la lueur venue d'en dessous faiblit quand le reflet s'éteint.
@@ -117,18 +118,26 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
 
   readonly composite = pass(
     /* glsl */ `
-out vec4 o; uniform sampler2D a,b,q0; uniform float t,E,uGlow; uniform vec2 uOut; ${LIT}
+out vec4 o; uniform sampler2D a,b,q0,dz; uniform float t,E,uGlow,uStill; uniform vec2 uOut; ${NOISE}${LIT}
+/** Brume au ras du lac, entre le sapin et la forêt : elle glisse lentement, même quand rien d'autre ne bouge. */
+vec3 mist(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; float A=dot(d.xz,d.xz),B=dot(uCam.xz,d.xz),C=dot(uCam.xz,uCam.xz); vec3 P=uCam+d*(sqrt(max(0.,B*B-A*(C-150.)))-B)/A;
+  if(P.y<-1.5||P.y>2.4) return vec3(0.); float z=6./(120.-119.95*textureLod(dz,u,0.).r),free=smoothstep(1.1,2.4,z-sqrt(C)); if(free<=0.) return vec3(0.);
+  vec2 q=P.xz*.34+vec2(t*.034,P.y*.55-t*.011); float n=.62*n2(q)+.38*n2(q*2.7+vec2(-t*.05,3.)); float h=P.y<0.?exp(-P.y*P.y*4.):exp(-P.y*P.y*.75);
+  return vec3(.40,.66,1.20)*.085*smoothstep(.34,.82,n)*h*free; }
 vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
 void main(){
-  vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb; vec3 g=lit(texture(b,u),u);
+  vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb+mist(u); vec3 g=lit(texture(b,u),u);
   // Les ampoules respirent doucement, chacune à son rythme.
   float ph=fract(sin(dot(floor(gl_FragCoord.xy/26.),vec2(12.99,78.23)))*43758.5); g*=1.+.14*sin(t*1.7+ph*40.)*smoothstep(1.,3.,g.r);
   // L'œil s'habitue : quand le sapin s'allume, la nuit paraît un peu plus sombre.
   vec3 col=s*mix(1.15,.90,smoothstep(.3,2.9,uFront))+g; col+=texture(q0,u).rgb*uGlow;
+  // Au repos, quelques cristaux de neige s'allument et s'éteignent.
+  if(uStill>.01&&s.b>.2){ vec2 c=gl_FragCoord.xy/max(2.,uOut.y/380.); float h=fract(sin(dot(floor(c),vec2(127.1,311.7)))*43758.5453);
+    if(h>.994){ vec2 f=fract(c)*2.-1.; float k=fract(h*917.3); col+=vec3(.80,.92,1.2)*smoothstep(.2,.55,s.b)*pow(max(0.,sin(t*(.5+k)+k*97.)),26.)*max(0.,1.-dot(f,f))*uStill*1.5; } }
   col*=E; vec2 v=u-.5; col*=1.-.75*dot(v,v); col=pow(clamp(aces(col),0.,1.),vec3(1./2.2));
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
-    { a: tex(), b: tex(), q0: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uOut: { value: new T.Vector2() }, ...this.lit },
+    { a: tex(), b: tex(), q0: tex(), dz: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uOut: { value: new T.Vector2() }, ...this.lit },
   );
 
   constructor(private r: T.WebGLRenderer) {
@@ -296,6 +305,7 @@ void main(){
     c.a!.value = this.now.textures[0];
     c.b!.value = this.now.textures[1];
     c.q0!.value = this.blooms[0]!.texture;
+    c.dz!.value = this.depth;
     c.t!.value = time;
     this.draw(this.composite, null);
   }

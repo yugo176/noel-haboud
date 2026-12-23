@@ -95,7 +95,7 @@ export class Tree {
       m.geometry.setDrawRange(0, Math.floor((m.geometry.index!.count * (i ? Math.min(1, part * 1.3) : part)) / 3) * 3);
     });
     this.leaf.main.uniforms.uFat!.value = light ? 1.5 / Math.pow(part, 0.7) : 1.15;
-    this.leaf.main.uniforms.uCull!.value = light ? -0.18 : -9;
+    this.leaf.main.uniforms.uCull!.value = this.leaf.mirror.uniforms.uCull!.value = light ? -0.18 : -9;
     this.leaf.mirror.uniforms.uFat!.value = light ? 3.6 / Math.pow(Math.min(1, part * 1.3), 0.7) : 3.1;
   }
 

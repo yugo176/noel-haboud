@@ -34,6 +34,8 @@ export class Stage {
   limit = 64;
   time = 0;
   fall = 0;
+  /** Monte de 0 à 1 quand plus rien ne bouge : la neige se met à scintiller. */
+  private still = 0;
   private last = 0;
   private wave = 0;
   private watch = new Watch();
@@ -146,6 +148,7 @@ export class Stage {
       }
       fresh &&= this.pipe.samples < 8 || this.pipe.samples % 8 === 0;
     }
+    this.still = moving ? 0 : Math.min(1, this.still + dt * 0.7);
     this.light();
     if (fresh || relit) this.pipe.glow(this.camera);
     this.show();
@@ -161,7 +164,8 @@ export class Stage {
     lit.uFront.value = this.story.front;
     lit.uSpark.value = this.story.spark;
     lit.uBelow.value.set(-9, this.story.depth);
-    composite.uniforms.uGlow!.value = 1 + this.story.flash * 1.1;
+    composite.uniforms.uGlow!.value = 1 + this.story.flash * 1.1 + 0.05 * Math.sin(this.time * 0.9);
+    composite.uniforms.uStill!.value = this.still;
   }
 
   show() {

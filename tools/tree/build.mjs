@@ -386,6 +386,8 @@ for (const t of tubes) {
   const p = t.rings[t.rings.length - 1].p;
   const r = Math.hypot(p[0], p[2]), a = Math.atan2(p[2], p[0]);
   if (p[1] < 0.27 || p[1] > P.height - 0.12) continue;
+  // Une boule accrochée tout au bout d'une branche isolée semble flotter à côté du sapin.
+  if (r > (0.98 * Math.pow(1 - clamp((p[1] - Y0) / (Y1 - Y0)), 0.98) + 0.085) * 0.93) continue;
   const out = [Math.cos(a), 0, Math.sin(a)];
   const free = dens.pass(p[0], p[1] - 0.05, p[2], out[0], 0, out[2], 0.03, 1, 0.02);
   if (free < 0.45) continue;

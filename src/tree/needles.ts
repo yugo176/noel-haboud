@@ -86,7 +86,7 @@ void main(){
   float powder=uSnow*smoothstep(.35,.95,sky*1.15+.5*fract(rn*7.31+P.x*9.)-.25)*smoothstep(.0,.6,N_.y+.35)*.5;
   float white=clamp(max(frost*(.30+.62*fract(rn*5.7)),powder),0.,.88);
   alb=mix(alb,vec3(.60,.66,.74),white);
-  float sh=moonVis(P+T_*.004,uJ2);
+  float sh=uMir<0.?.22:moonVis(P+T_*.004,uJ2);
   float tl=dot(T_,uMoonL),sn=sqrt(max(0.,1.-tl*tl)); float m=max(0.,(dot(N,uMoonL)+.35)/1.35);
   float back=pow(max(0.,dot(-V,uMoonL)),2.)*(1.-white);
   vec3 S=alb*(uAmb*(.42+.58*N.y*.5+.29)*(.10+1.05*sky)+uMoonC*sh*(m*m*.95*(.35+.65*sn)+back*.75));
@@ -109,7 +109,7 @@ export function needleMaterials(tree: TreeFile) {
   return {
     uSnow,
     main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uCull: { value: -9 }, uSnow }, params }),
-    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uSnow: { value: 0 } }, mirror: true, params }),
+    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uCull: { value: -9 }, uSnow: { value: 0 } }, mirror: true, params }),
     thick: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 2.4 }, uSnow: { value: 1 } }, params }),
     depth: material({ vertex: DEPTH_VERTEX, fragment: 'void main(){ oS=vec4(1.); oG=vec4(1.); }', uniforms: { ...shape, uFat: { value: 1 } }, params }),
   };
