@@ -112,6 +112,11 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     m.frustumCulled = false;
     this.scene.add(m);
     on('voeux', (wishes) => this.keep(wishes));
+    // Celui que le visiteur vient d'écrire part le premier, et brille plus que les autres.
+    on('confie', (wish) => {
+      const s = wish && this.stars.find((x) => x.wish.id === wish.id);
+      if (s && this.side) Object.assign(s, { fresh: 1, wait: 0, up: 0, on: 0 });
+    });
     canvas.addEventListener('pointermove', (e) => (this.mouse = e.pointerType === 'mouse' && !e.buttons ? [e.clientX, e.clientY] : null));
     canvas.addEventListener('pointerleave', () => (this.mouse = null));
   }
@@ -121,7 +126,7 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     const known = new Map(this.stars.map((s) => [s.wish.id, s]));
     let late = 0;
     this.stars = wishes.slice(0, MANY).map((wish) => known.get(wish.id) ?? {
-      wish, dice: dice(wish.id), home: new T.Vector3(), from: new T.Vector3(), spot: null, wait: 0.3 + 0.35 * late++, up: 0, on: 0, read: 0, fresh: +(get('confie')?.id === wish.id), glow: 0, head: new T.Vector3(), tail: new T.Vector3(),
+      wish, dice: dice(wish.id), home: new T.Vector3(), from: new T.Vector3(), spot: null, wait: 0.3 + 0.35 * late++, up: 0, on: 0, read: 0, fresh: 0, glow: 0, head: new T.Vector3(), tail: new T.Vector3(),
     });
     if (this.side) this.settle(this.stars.filter((s) => !known.has(s.wish.id)));
   }
