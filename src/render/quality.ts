@@ -36,30 +36,46 @@ export const partFor = (budget: number, pixels: number): number => Math.min(1, M
 /** Densité de pixels de l'écran, sans dépasser le budget du niveau. */
 export const densityFor = (q: Quality, w: number, h: number, device: number): number => Math.min(device, Math.max(q.floor, Math.sqrt(q.pixels / (w * h))));
 
-/** Surveille la cadence pendant les mouvements et signale quand il faut baisser d'un cran. */
+/** Surveille la cadence pendant les mouvements, et choisit le niveau qui la tient. */
 export class Watch {
   private slow = 0;
   private seen = 0;
-  /** Rythme de l'écran, appris quand il n'y a presque rien à dessiner : un téléphone économe peut plafonner à 30 images par seconde. */
+  private sum = 0;
+  /** Rythme de l'écran : un téléphone économe peut plafonner à 30 images par seconde, et ce n'est pas à nous d'alléger. */
   private beat = 16.7;
+  /** Niveau et durée moyenne d'une image avant qu'on commence à alléger. */
+  private from: { level: number; mean: number } | null = null;
 
   /** Rythme mesuré avant le premier mouvement. */
   start(ms: number) {
     this.beat = Math.max(8, Math.min(50, ms));
   }
 
+  /** À l'arrêt, il n'y a presque rien à dessiner : ce qu'on voit est le rythme de l'écran. */
   learn(ms: number) {
     if (ms < 60) this.beat += Math.sign(ms - this.beat) * 0.5;
   }
 
-  /** Renvoie vrai si trop d'images récentes ont été en retard. */
-  tick(ms: number, moving: boolean): boolean {
-    if (!moving || ms > 250) return false;
+  /** Renvoie le niveau à utiliser pour la suite. */
+  tick(ms: number, moving: boolean, level: number): number {
+    if (!moving || ms > 250) return level;
     this.seen++;
+    this.sum += ms;
     if (ms > Math.max(23, this.beat * 1.4)) this.slow++;
-    if (this.seen < 50) return false;
-    const bad = this.slow > 10;
-    this.seen = this.slow = 0;
-    return bad;
+    if (this.seen < 50) return level;
+    const mean = this.sum / this.seen;
+    const late = this.slow > 10;
+    this.seen = this.slow = this.sum = 0;
+    if (!late) {
+      this.from = null;
+      return level;
+    }
+    this.from ??= { level, mean };
+    if (level > 0) return level - 1;
+    // Même au plus léger, rien n'a changé : ce rythme vient de l'écran ou du navigateur. Autant rendre une belle image.
+    const { from } = this;
+    this.from = null;
+    this.beat = mean;
+    return mean > from.mean * 0.88 ? from.level : 0;
   }
 }

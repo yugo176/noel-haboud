@@ -106,7 +106,10 @@ export class Stage {
     this.listen();
   }
 
-  /** Rythme de l'écran, mesuré à vide avant le premier mouvement : un téléphone économe plafonne à 30 images par seconde. */
+  /**
+   * Rythme de l'écran, mesuré avant le premier mouvement : un téléphone économe plafonne à 30 images par seconde.
+   * On remontre l'image déjà prête à chaque battement : sans rien de neuf à afficher, certains navigateurs ralentissent d'eux-mêmes.
+   */
   private async rhythm() {
     if (document.hidden) return;
     const gaps: number[] = [];
@@ -116,6 +119,7 @@ export class Stage {
       const tick = (now: number) => {
         if (last) gaps.push(now - last);
         last = now;
+        this.show();
         if (gaps.length < 8) requestAnimationFrame(tick);
         else {
           clearTimeout(end);
@@ -233,7 +237,7 @@ export class Stage {
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
     // Avant de dessiner : un changement de taille efface l'écran.
-    if (this.watch.tick(gap, moving)) this.choose(Math.max(0, this.level - 1));
+    this.choose(this.watch.tick(gap, moving, this.level));
     let fresh = false;
     if (moving) {
       this.draw(true);
