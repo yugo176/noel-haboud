@@ -4,14 +4,16 @@ const FULL = 160; // boules que le lac peut prêter
 const LATER = 5800; // millisecondes après l'étoile : les mots arrivent d'abord, la phrase ensuite
 const finger = matchMedia('(pointer: coarse)');
 
-/** Ce que le visiteur sait déjà : on ne le lui redit pas. */
-const known = { boules: false, voeux: false, dessous: false, offert: false };
+/** Secondes pendant lesquelles on montre encore les phrases de passage. À zéro, le visiteur sait : on ne le lui redit pas. */
+const left = { voeux: 14, dessous: 8, offert: 9 };
+/** Il a déjà accroché trois boules : il sait faire. */
+let skilled = false;
 
 /**
- * Une phrase. Si elle ne doit pas s'attarder : combien de secondes elle reste, et ce que le visiteur sait ensuite.
+ * Une phrase, et le compte où elle puise si elle ne doit pas s'attarder.
  * \n : là où elle peut aller à la ligne. \u2060 : jamais de retour à la ligne après ce trait d'union.
  */
-type Line = [text: string, stay?: number, lesson?: keyof typeof known];
+type Line = [text: string, spend?: keyof typeof left];
 
 /** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. */
 function line(settled: boolean): Line {
@@ -27,18 +29,18 @@ function line(settled: boolean): Line {
   }
   if (phase !== 'allume' || get('passage')) return [''];
   const wishes = get('voeux').length > 0;
-  if (get('dessous')) return known.dessous ? [''] : [wishes ? 'D’ici, les vœux sont des étoiles.' : 'De ce côté, il n’a jamais neigé.', 8, 'dessous'];
+  if (get('dessous')) return left.dessous ? [wishes ? 'D’ici, les vœux sont des étoiles.' : 'De ce côté, il n’a jamais neigé.', 'dessous'] : [''];
   if (get('seul')) return [touch ? 'Posez le doigt sur la glace\npour l’allumer vous-\u2060même.' : 'Appuyez sur la glace\npour l’allumer vous-\u2060même.'];
   if (get('outil') === 'decorer') {
-    if (get('boules') >= FULL && !known.boules) return ['Le lac n’a plus de boules.\nVotre sapin est complet.'];
+    if (get('boules') >= FULL && !skilled) return ['Le lac n’a plus de boules.\nVotre sapin est complet.'];
     if (!get('boules')) return ['Il reste des boules sous la glace.\nTouchez une branche.'];
-    return [known.boules ? '' : 'Touchez une autre branche,\nou une de vos boules pour la rendre au lac.'];
+    return [skilled ? '' : 'Touchez une autre branche,\nou une de vos boules pour la rendre au lac.'];
   }
-  if (settled && get('offert') !== null && !known.offert) {
+  if (settled && get('offert') !== null && left.offert) {
     const n = get('boules');
-    return [`${get('offert') || 'Quelqu’un'} a accroché ${n > 1 ? `${n} boules` : 'une boule'} pour vous.`, 9, 'offert'];
+    return [`${get('offert') || 'Quelqu’un'} a accroché ${n > 1 ? `${n} boules` : 'une boule'} pour vous.`, 'offert'];
   }
-  if (settled && wishes && !known.voeux && !get('voeu')) return ['Touchez une lueur sous la glace\u00a0:\nc’est un vœu.', 14, 'voeux'];
+  if (settled && wishes && left.voeux && !get('voeu')) return ['Touchez une lueur sous la glace\u00a0:\nc’est un vœu.', 'voeux'];
   return [''];
 }
 
@@ -54,29 +56,30 @@ const pieces = (text: string) =>
 export function hint(say: HTMLElement) {
   let shown = '';
   let swap = 0;
-  let end = 0;
+  let count = 0;
   let later = 0;
   let settled = false;
 
   const refresh = () => {
-    const [text, stay = 0, lesson] = line(settled);
+    const [text, spend] = line(settled);
     if (text === shown) return;
     shown = text;
     clearTimeout(swap);
-    clearTimeout(end);
+    clearInterval(count);
     say.classList.add('change');
     swap = window.setTimeout(() => {
       say.replaceChildren(...(text ? pieces(text) : []));
       // La place et la couleur changent avec la phrase, pendant qu'on ne la voit pas.
       say.toggleAttribute('data-haut', get('phase') === 'allume');
+      say.toggleAttribute('data-etage', get('outil') === 'decorer');
       say.toggleAttribute('data-givre', get('dessous'));
       if (text) say.classList.remove('change');
     }, say.hasChildNodes() ? 260 : 0);
-    if (!lesson) return;
-    end = window.setTimeout(() => {
-      known[lesson] = true;
-      refresh();
-    }, stay * 1000);
+    if (!spend) return;
+    // Seules comptent les secondes où on la voit : elle se cache de près, et derrière une plaque de glace.
+    count = window.setInterval(() => {
+      if (+getComputedStyle(say).opacity > 0.5 && !--left[spend]) refresh();
+    }, 1000);
   };
 
   on('phase', (phase) => {
@@ -93,17 +96,18 @@ export function hint(say: HTMLElement) {
   on('geste', (now, before) => {
     if (now >= 1 !== before >= 1) refresh();
   });
+  // Une à la fois : les boules d'un sapin offert arrivent toutes ensemble, et n'apprennent rien.
   on('boules', (hung, before) => {
-    if (hung > 2 && hung === before + 1) known.boules = true;
+    skilled ||= hung > 2 && hung === before + 1;
     refresh();
   });
   on('voeu', (wish) => {
-    if (wish) known.voeux = true;
+    if (wish) left.voeux = 0;
     refresh();
   });
   // Chaque passage de l'autre côté mérite à nouveau sa phrase.
   on('dessous', () => {
-    known.dessous = false;
+    left.dessous = 8;
     refresh();
   });
   for (const key of ['seul', 'outil', 'passage', 'voeux'] as const) on(key, refresh);

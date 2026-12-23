@@ -157,6 +157,11 @@ export class WishPanel {
     });
   }
 
+  /** Vrai s'il est ouvert, et qu'on n'y lit pas le vœu d'un autre. */
+  get writing() {
+    return !!this.face && this.face !== 'lire';
+  }
+
   /**
    * Ouvre l'écriture, mais seulement quand la fête est là : rien ne passe devant la lumière qui monte.
    * from : le bouton touché, à qui l'on rendra la main (Safari ne le retient pas de lui-même).
