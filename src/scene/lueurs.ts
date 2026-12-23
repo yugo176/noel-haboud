@@ -2,12 +2,13 @@ import * as T from 'three';
 import { U } from '../render/shared';
 import { get, on, type Wish } from '../state';
 import { ground } from './ground';
+import { FRAMES } from './orbit';
 
 const MANY = 150; // au-delà, les plus anciens dorment au fond du lac
 const [NEAR, FAR] = [2.7, 10.2]; // distances au tronc, en mètres : entre l'îlot et la berge
-const AWAY = 8.5; // distance de l'œil au tronc, au repos
 const TALL = 2.75; // hauteur du sapin, en mètres
 const BROAD = 0.98; // demi-largeur de ses branches les plus basses
+const SPEED = 0.12; // jamais plus vite, en mètres par seconde : c'est un lac endormi
 const TAU = Math.PI * 2;
 /** La chute d'un vœu : hauteur en mètres, durée en secondes, puis temps passé à s'enfoncer avant de partir vers sa place. */
 const DROP = { height: 1.3, time: 2.1, sink: 1.1 };
@@ -17,16 +18,6 @@ const TINTS: [number, number][] = [[0.43, 0.1], [0.46, 0.12], [0.5, 0.15], [0.53
 const clamp = (x: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
-/** Le plus court chemin d'un angle à l'autre. */
-const wrap = (a: number) => a - TAU * Math.round(a / TAU);
-/**
- * À quel angle du regard doit se tenir un point du lac, à r mètres du tronc, pour paraître à k du milieu de l'image.
- * Trop près du sapin, il n'en sort jamais : on le laisse aller jusque sur les côtés.
- */
-const aside = (r: number, k: number) => {
-  const s = (k * AWAY) / (r * Math.hypot(1, k));
-  return s < 1 ? Math.asin(s) - Math.atan(k) : 1.9;
-};
 
 /** Quatre nombres tirés du vœu lui-même : sa lumière est la même à chaque visite. */
 function dice(id: string): [number, number, number, number] {
@@ -36,32 +27,24 @@ function dice(id: string): [number, number, number, number] {
   return [roll(), roll(), roll(), roll()];
 }
 
-/** Rejoint une valeur sans à-coup ni rebond, sans jamais se presser. Renvoie la position, puis la vitesse. */
-function spring(x: number, v: number, to: number, time: number, dt: number, most: number): [number, number] {
-  const w = 2 / time;
-  const d = clamp(x - to, -most, most);
-  const step = (v + w * d) * dt;
-  const k = Math.exp(-w * dt);
-  return [x - d + (d + step) * k, (v - w * step) * k];
-}
-
-/** Un point du lac ou de l'image, ou une direction et une distance. */
+/** Un point du lac, ou de l'image. */
 type Spot = [number, number];
+const gap = ([x, y]: Spot, [u, v]: Spot) => Math.hypot(u - x, v - y);
 
 interface Light {
   wish: Wish;
   /** Numéro d'arrivée : il lui donne une direction, une fois pour toutes. */
   rank: number;
   dice: [number, number, number, number];
-  /** Direction et distance depuis le tronc, avec leurs vitesses. */
-  angle: number;
-  turn: number;
-  far: number;
-  push: number;
+  /** Le point du lac autour duquel elle flâne (rien tant qu'elle n'a pas de place), celui qu'elle rejoint doucement, et sa vitesse. */
+  base: Spot;
+  home: Spot;
+  speed: number;
   /** Temps passé à dériver : il s'arrête pendant qu'on lit le vœu. */
   life: number;
-  /** Secondes à attendre avant de s'allumer, puis éclat, de 0 à 1. */
+  /** Secondes à attendre avant de s'allumer, puis depuis lesquelles elle est mal placée, puis éclat, de 0 à 1. */
   wait: number;
+  lost: number;
   on: number;
   /** De 0 à 1 quand on lit ce vœu, un peu moins sous la souris ; de 1 à 0 quand il vient d'être confié. */
   read: number;
@@ -76,12 +59,14 @@ interface Light {
   shown: Spot;
 }
 
-/** D'où l'on regarde : direction, distance au tronc, hauteur, demi-largeur de l'image à un mètre. */
+/** D'où l'on regarde : direction, hauteur, demi-largeur de l'image à un mètre. */
 interface View {
   facing: number;
-  away: number;
   height: number;
   wide: number;
+  /** Distance au tronc quand on n'est pas zoomé, et jusqu'où une lumière peut descendre dans l'image : dessous, il y a les mots. */
+  rest: number;
+  low: number;
   /** Écran en hauteur : on voit peu de lac de chaque côté du reflet. */
   tall: boolean;
 }
@@ -105,23 +90,31 @@ void shine(vec2 tint,float a){ vec3 c=mix(vec3(1.,.42,.09),vec3(1.,tint),min(1.,
 /** Une lumière sous la glace : le rectangle est posé sur le lac, et chaque pixel cherche ce que l'œil voit au travers. */
 const LAKE = {
   vertex: /* glsl */ `precision highp float;
-in vec2 aQ; in vec4 aL,aS; uniform mat4 uCam; uniform vec3 uEye; out vec2 q,u; flat out vec4 vL,vS; flat out vec2 vF;
+in vec2 aQ; in vec4 aL,aS; in float aR; uniform mat4 uCam; uniform vec3 uEye; out vec2 q,u; flat out vec4 vL,vS; flat out vec2 vF; flat out vec4 vR;
 void main(){ u=aQ; vL=aL; vS=aS; vF=normalize(uEye.xz-aL.xy);
-  // Du point de la glace juste au-dessus d'elle à celui où on la voit.
-  q=(aL.xy+aS.xy)*.5+vec2(vF.y,-vF.x)*aQ.x*.68+vF*aQ.y*(.68+length(aS.xy-aL.xy)*.5); gl_Position=uCam*vec4(q.x,.004,q.y,1.); }`,
-  fragment: /* glsl */ `${SHARED}in vec2 q,u; flat in vec4 vL,vS; flat in vec2 vF;
+  // Du point de la glace juste au-dessus d'elle à celui où on la voit. Celle qu'on lit éclaire plus loin.
+  float far=.68*(1.+.8*aR); q=(aL.xy+aS.xy)*.5+vec2(vF.y,-vF.x)*aQ.x*far+vF*aQ.y*(far+length(aS.xy-aL.xy)*.5); gl_Position=uCam*vec4(q.x,.004,q.y,1.);
+  // Direction de l'œil et sa distance au tronc : de quoi retrouver le contour du sapin dans la glace.
+  float away=length(uEye.xz); vR=vec4(aR,uEye.xz/away,away); }`,
+  fragment: /* glsl */ `${SHARED}in vec2 q,u; flat in vec4 vL,vS; flat in vec2 vF; flat in vec4 vR; uniform float uTall,uClock;
 void main(){ if(dot(u,u)>1.||hidden(gl_FragCoord.z)) discard;
   vec2 uv=q/29.+.5,m=q-vL.xy; vec4 b=texture(uIce,uv); vec2 f=fwidth(b.rg)*.12; vec3 V=vec3(q.x,0.,q.y)-uEye; float dist=length(V); V/=dist;
-  float h=abs(vL.z)+.03,r2=dot(m,m),x=1./(1.+r2/(h*h)),px=fine(V,dist),a=0.;
+  float h=abs(vL.z)+.03,r2=dot(m,m),x=1./(1.+r2/(h*h)),px=fine(V,dist),a=0.,far=1.+.8*vR.x;
   // Les fissures portent la lumière plus loin que le givre, couché en fines aiguilles.
-  float run=max(0.,1.-r2*2.16),R=.42+.42*h,pool=max(0.,1.-r2/(R*R)); if(min(b.r,b.g)<1.) a=run*run*x*cracks(uv,b,f,V,dist,px);
+  float run=max(0.,1.-r2*2.16/(far*far)),R=.42+.42*h,pool=max(0.,1.-r2/(R*R)); if(min(b.r,b.g)<1.) a=run*run*mix(x,sqrt(x),vR.x)*cracks(uv,b,f,V,dist,px);
   pool*=pool*x*sqrt(x)*b.a; if(pool>.004) a+=(pool-.004)*.24*(.20+1.6*smoothstep(.34,.70,textureLod(uGrain,vec3(dot(q,vec2(.80,.60))*3.,dot(q,vec2(-.60,.80))*11.,.7),px+8.).a));
+  // Le reflet du sapin passe devant : dans son contour, il ne reste d'elle que son cœur.
+  float along=dot(q,vR.yz),lean=1./max(.1,vR.w-along),veil=1.-.8*smoothstep(-.16,.10,${BROAD}*(1.-uEye.y*along*lean/${TALL})-abs(q.x*vR.z-q.y*vR.y)*vR.w*lean)*step(0.,along); a*=veil;
   // La lumière elle-même : le regard plie en entrant dans la glace, et le relief de la surface le dévie encore un peu.
-  vec2 k=q-vS.xy; k=vec2(k.x*vF.y-k.y*vF.x,dot(k,vF)); float low=V.y*V.y,down=.4173+.5827*low;
+  vec2 k=q-vS.xy; float r=length(k); k=vec2(k.x*vF.y-k.y*vF.x,dot(k,vF)); float low=V.y*V.y,down=.4173+.5827*low;
   if(vL.z>0.&&k.x*k.x+k.y*k.y*down<.26){ float F=1.+V.y,F2=F*F; k+=(textureLod(uGrain,vec3(q*1.1,.3),0.).rb-.5)*.024; k*=k;
     float d=k.x+k.y*down,e=k.x+k.y*low,halo=max(0.,1.-d/.23),rc=max(.010,uPx*dist*1.15),y=e/(rc*rc); halo*=halo*halo;
-    a+=smoothstep(.0,.05,vL.z)*(.96-.96*F2*F2*F)*(mix(1.,.45,b.a)*(5./(1.+y*y)+.00042*halo/(e+.0004))+.024*halo/(sqrt(d)+.045)); }
-  shine(vS.zw,a*vL.w*(1.-b.b)); }`,
+    a+=smoothstep(.0,.05,vL.z)*(.96-.96*F2*F2*F)*(mix(1.,.45,b.a)*(5./(1.+y*y)+.00042*halo/(e+.0004))+(.024-.012*uTall)*veil*halo/(sqrt(d)+.045)); }
+  a*=vL.w;
+  // Celle qu'on lit, ou que la souris a trouvée, porte un anneau d'or qui respire, gravé dans le givre.
+  if(vR.x>.01){ vec4 n=texture(uGrain,vec3(q*.9,.1)); float w=.0032,g=w+fwidth(r)*.6,c=r-.30+.10*uTall-.016*sin(uClock*1.25)-(n.r-.5)*.03,y=c/g;
+    a+=vR.x*(exp(-y*y)*w/g*1.25+.05*exp(-c*c*900.))*mix(.22,1.,smoothstep(.38,.60,n.a)); }
+  shine(vS.zw,a*(1.-b.b)); }`,
 };
 
 /** Le vœu vient de toucher la glace : une onde d'or s'élargit, et les fissures alentour s'allument un instant. */
@@ -167,19 +160,22 @@ export class Lueurs {
   private next = 0;
   private awake = false;
   private clock = 0;
-  /** De 0 à 1 quand on lit un vœu ou qu'on décore le sapin : les autres s'effacent un peu. */
+  /** De 0 à 1 quand on lit un vœu, un peu moins quand il en tombe un ou qu'on décore le sapin : les autres s'effacent. */
   private hush = 0;
+  /** Combien elles sont, sans à-coup. */
+  private crowd = 0;
   /** Le vœu qui tombe, et depuis combien de temps. */
   private fall: { light: Light; t: number } | null = null;
-  /** La souris, tant qu'elle survole le lac sans rien tenir, et le vœu qu'elle a trouvé. */
+  /** La souris qui survole le lac sans rien tenir, ou le doigt posé, et le vœu qu'ils ont trouvé. */
   private mouse: Spot | null = null;
   private over: Wish | null = null;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private finger = matchMedia('(pointer: coarse)');
   private ready = false;
-  /** Par lumière : place, profondeur et éclat, puis point où on la voit et teinte. */
+  /** Par lumière : place, profondeur et éclat, puis point où on la voit et teinte, puis si on la lit. */
   private at = new T.InstancedBufferAttribute(new Float32Array((MANY + 1) * 4), 4).setUsage(T.DynamicDrawUsage);
   private look = new T.InstancedBufferAttribute(new Float32Array((MANY + 1) * 4), 4).setUsage(T.DynamicDrawUsage);
+  private read = new T.InstancedBufferAttribute(new Float32Array(MANY + 1), 1).setUsage(T.DynamicDrawUsage);
   private lake: T.Mesh<T.InstancedBufferGeometry>;
   private ring: T.Mesh;
   private ember: T.Mesh;
@@ -191,6 +187,9 @@ export class Lueurs {
     uIce: { value: null as T.Texture | null },
     uSize: { value: new T.Vector2() },
     uPx: { value: 0.002 },
+    /** 1 sur un écran en hauteur : la brume d'or et l'anneau s'y font plus petits, pour ne pas couvrir le reflet du sapin. Puis l'heure. */
+    uTall: { value: 0 },
+    uClock: { value: 0 },
     /** Point de chute du dernier vœu confié, secondes depuis qu'il tombe, teinte. */
     uAt: { value: new T.Vector3() },
     uT: { value: 0 },
@@ -228,7 +227,7 @@ export class Lueurs {
       return m;
     };
     this.lake = add(LAKE, 8);
-    this.lake.geometry.setAttribute('aL', this.at).setAttribute('aS', this.look);
+    this.lake.geometry.setAttribute('aL', this.at).setAttribute('aS', this.look).setAttribute('aR', this.read);
     this.ring = add(RING, 8);
     this.ember = add(EMBER, 4);
     on('voeux', (wishes) => this.keep(wishes));
@@ -237,17 +236,19 @@ export class Lueurs {
       if (this.awake) this.kindle(this.lights);
     });
     on('confie', (wish) => wish && this.awake && this.drop(wish));
-    canvas.addEventListener('pointermove', (e) => (this.mouse = e.pointerType === 'mouse' && !e.buttons ? [e.clientX, e.clientY] : null));
+    // Le doigt qui se pose réveille la lumière qu'il touche, comme la souris qui passe.
+    for (const sign of ['pointerdown', 'pointermove'] as const)
+      canvas.addEventListener(sign, (e) => (this.mouse = sign === 'pointermove' && e.pointerType === 'mouse' && e.buttons ? null : [e.clientX, e.clientY]));
     canvas.addEventListener('pointerleave', () => (this.mouse = null));
   }
 
   private light(wish: Wish): Light {
-    return { wish, rank: this.next++, dice: dice(wish.id), angle: NaN, turn: 0, far: 0, push: 0, life: 0, wait: 0, on: 0, read: 0, fresh: 0, x: 0, z: 0, depth: 0.4, glow: 0, seen: [0, 0], shown: [9, 9] };
+    return { wish, rank: this.next++, dice: dice(wish.id), base: [NaN, NaN], home: [0, 0], speed: 0, life: 0, wait: 0, lost: 0, on: 0, read: 0, fresh: 0, x: 0, z: 0, depth: 0.4, glow: 0, seen: [0, 0], shown: [9, 9] };
   }
 
-  /** Les lumières s'allument l'une après l'autre, depuis l'îlot vers le large. */
+  /** Les lumières s'allument l'une après l'autre, depuis l'îlot vers le large. Chacune choisit sa place à ce moment-là. */
   private kindle(lights: Light[]) {
-    lights.forEach((l, i) => Object.assign(l, { angle: NaN, on: 0, wait: 0.3 + (2.7 * i) / Math.max(6, lights.length) }));
+    lights.forEach((l, i) => Object.assign(l, { base: [NaN, NaN], shown: [9, 9], on: 0, glow: 0, wait: 0.3 + (2.7 * i) / Math.max(6, lights.length) }));
   }
 
   /** La liste a changé : chaque vœu déjà là garde sa lumière. */
@@ -262,50 +263,26 @@ export class Lueurs {
   private drop(wish: Wish) {
     const l = this.lights.find((x) => x.wish.id === wish.id) ?? this.light(wish);
     if (!this.lights.includes(l)) this.lights.unshift(l);
-    Object.assign(l, { angle: NaN, wait: 0, fresh: 1, shown: [9, 9] });
+    Object.assign(l, { base: [NaN, NaN], shown: [9, 9], wait: 0, fresh: 1 });
+    if (this.calm.matches) return;
     const view = this.view();
-    const { facing, height, wide, tall } = view;
-    const sunk = (x: number, z: number, o: Light) => this.show(this.through(x, z, 0.33 + 0.48 * o.dice[3]), view);
-    const settled = (o: Light, i: number) => {
-      const [angle, r] = this.home(o, i, view);
-      return sunk(Math.sin(angle) * r, Math.cos(angle) * r, o);
-    };
-    const gap = ([x, y]: Spot, [u, v]: Spot) => Math.hypot(u - x, v - y);
-    const middle = ([x, y]: Spot, [u, v]: Spot): Spot => [(x + u) / 2, (y + v) / 2];
-    // Où l'on voit les autres, et le chemin qu'ils feront pour lui laisser de la place : il ne se mêle à aucun d'eux.
-    const taken = this.lights.flatMap((o, i) => {
-      if (o === l) return [];
-      const to = settled(o, i);
-      return [o.shown, middle(o.shown, to), to];
-    });
-    const free = (spot: Spot) => Math.min(0.12, ...taken.map((o) => gap(o, spot)));
-    // Il tombe à côté du sapin ; plus près de l'îlot si l'on regarde de haut, pour rester dans l'image.
+    const { height, wide, rest, tall } = view;
+    // Il tombe à côté du sapin, loin des autres ; plus près de l'îlot si l'on regarde de haut, pour rester dans l'image.
     // Sur un grand écran, toujours à gauche : à droite, le panneau où l'on vient d'écrire est encore là.
     const near = lerp(4.1, 2.8, clamp((height - 0.9) / 1.4));
     let from: Spot = [0, 0];
-    let [most, side] = [-1, 1];
+    let most = -1;
     for (const way of tall ? [1, -1] : [-1])
       for (const along of [near, near * 0.88, near * 0.76])
         for (const out of [0.24, 0.32, 0.4, 0.48]) {
-          const across = way * Math.min(0.8 * wide, BROAD / AWAY + out * wide) * (AWAY - along);
-          const [x, z] = [Math.sin(facing) * along + Math.cos(facing) * across, Math.cos(facing) * along - Math.sin(facing) * across];
-          const spot = this.show([x, z], view);
-          const room = Math.min(free(spot), free(sunk(x, z, l)));
-          if (room < most + 0.005) continue;
-          [most, side, from] = [room, way, spot];
-          this.uniforms.uAt.value.set(x, 0, z);
+          const spot: Spot = [way * Math.min(0.8 * wide, BROAD / rest + out * wide), height / (rest - along)];
+          const at = this.under(spot, 0, view);
+          const free = Math.min(this.free(l, spot), this.free(l, this.show(this.through(...at, 0.55), view)));
+          if (free < most + 0.005) continue;
+          [most, from, l.base] = [free, spot, at];
         }
-    // Il ira ensuite se loger tout près, du même côté, entre les autres : on ne le perd pas de vue.
-    let best = -9;
-    for (const last = this.next + 16; this.next < last; this.next++) {
-      const was = l.rank;
-      l.rank = this.next;
-      const spot = settled(l, 0);
-      const good = side * spot[0] > 0 ? Math.min(free(spot), free(middle(from, spot))) - 0.2 * gap(from, spot) : -9;
-      if (good > best) best = good;
-      else l.rank = was;
-    }
-    if (this.calm.matches) return;
+    l.home = this.room(l, view, from);
+    this.uniforms.uAt.value.set(l.base[0], 0, l.base[1]);
     this.uniforms.uTint.value.fromArray(this.tint(l));
     this.fall = { light: l, t: 0 };
   }
@@ -316,48 +293,59 @@ export class Lueurs {
 
   private view(): View {
     const { x, y: height, z } = this.camera.position;
-    // De l'autre côté de la glace, l'image est en miroir : ce nombre y devient négatif.
+    // De l'autre côté de la glace, l'image est en miroir : le premier nombre y devient négatif.
     const wide = Math.abs(1 / this.camera.projectionMatrix.elements[0]!);
-    return { facing: Math.atan2(x, z), away: Math.hypot(x, z), height, wide, tall: wide < 0.3 };
+    const tan = 1 / this.camera.projectionMatrix.elements[5]!;
+    const tall = wide < 0.3;
+    const rest = Math.max(FRAMES.rest.tall / tan, FRAMES.rest.wide / wide);
+    const low = Math.tan(Math.atan((tall ? 0.7 : 0.77) * tan) + Math.atan((height - FRAMES.rest.target) / rest));
+    return { facing: Math.atan2(x, z), height, wide, rest, low, tall };
   }
 
-  /**
-   * Direction et distance vers lesquelles dérive un vœu.
-   * Les plus récents restent devant les yeux et suivent doucement le regard. Les autres sont partout sur le lac : à nous de tourner.
-   */
-  private home(l: Light, i: number, { facing, height, wide, tall }: View): Spot {
-    const n = this.lights.length;
-    const few = tall ? lerp(6, 3, ease((n - 6) / 8)) : lerp(10, 6, ease((n - 10) / 10));
-    const all = ease((i - few) / 7);
-    // Plus ils sont nombreux, plus ils vont loin. Devant nous, ils s'étagent régulièrement dans l'image ; ailleurs, à densité égale sur la glace.
-    const m = Math.min(n, few + 3);
-    const reach = (k: number) => 0.5 + 0.8 * Math.sqrt(k);
-    const near = tall ? 3.2 : NEAR;
-    const close = AWAY - 1 / lerp(1 / (AWAY - near), 1 / (AWAY - Math.min(4.9, near + reach(m))), Math.min(1, (i + 0.5) / m)) - 0.53 * (l.dice[3] - 0.5); // la plus profonde paraît plus proche : on la recule d'autant
-    const r = clamp(lerp(close, Math.sqrt(lerp(NEAR ** 2, Math.min(FAR, NEAR + reach(n)) ** 2, (i + 0.5) / n)), all), NEAR, FAR);
-    // Nombre d'or : bien répartis, jamais alignés.
-    const gold = ((l.rank + 1.09) * 0.6180339887) % 1;
-    // Devant les yeux, ils se tiennent de part et d'autre du reflet du sapin, qui s'amincit en venant vers nous, et ne sortent pas de l'image.
-    const slim = Math.max(0, 1 - (height * r) / (Math.max(0.1, AWAY - r) * TALL));
-    const side = l.rank % 2 ? -1 : 1;
-    const hi = 0.84 * wide;
-    const lo = Math.min(hi, (BROAD * slim + (tall ? 0.16 : 0.32)) / AWAY);
-    const seen = side * lerp(aside(r, lo), aside(r, hi), gold);
-    // Ailleurs, ils tournent tous ensemble autour de l'îlot, très lentement.
-    const turn = this.calm.matches ? 0 : this.clock * 0.008;
-    const angle = seen + all * wrap(gold * TAU + turn - facing - seen);
-    // Parmi les premiers, deux voisins qui se touchent dans l'image s'écartent de côté : on ne confond pas deux vœux.
-    const room = tall ? 0.05 : 0.075;
-    let push = 0;
-    for (let j = 0; i < 20 && j < Math.min(20, n); j++) {
-      const o = this.lights[j]!;
-      const dx = l.shown[0] - o.shown[0];
-      if (o !== l) push += Math.max(0, room - Math.hypot(dx, l.shown[1] - o.shown[1])) * (dx < 0 ? -1 : 1);
+  /** Combien de vœux, parmi les plus récents, restent devant les yeux. Les autres sont partout sur le lac : à nous de tourner. */
+  private front({ tall }: View) {
+    return tall ? 4 : Math.round(lerp(10, 6, ease((this.lights.length - 10) / 10)));
+  }
+
+  /** Place dans l'image du bord du reflet du sapin, qui s'amincit en venant vers nous. */
+  private edge(y: number, { height, rest }: View) {
+    return (BROAD * clamp(1 - (y * rest - height) / TALL)) / rest;
+  }
+
+  /** Une bonne place devant les yeux : de part et d'autre du reflet, la plus loin possible des autres lumières. from : d'où elle part. */
+  private room(l: Light, view: View, from?: Spot): Spot {
+    const { height, wide, rest, low, tall } = view;
+    // Peu nombreuses, elles viennent au premier plan ; ensuite, elles s'étagent jusqu'à l'îlot.
+    const many = ease((Math.min(this.lights.length, this.front(view)) - 3) / 6);
+    const high = Math.min(height / (rest - (tall ? 3.4 : lerp(3.9, 2.2, many))), low * 0.8);
+    let best = -9;
+    let place: Spot = [0, 0];
+    for (let k = 0; k < 24; k++) {
+      const [a, b] = [(l.dice[1] + k * 0.6180339887) % 1, (l.dice[2] + k * 0.7548776662) % 1];
+      const y = lerp(high, low, b);
+      const hi = (tall ? 0.84 : lerp(0.55, 0.86, many)) * wide;
+      const lo = Math.min(hi, Math.max(this.edge(y, view) + (tall ? 0.14 : 0.32) / rest, (tall ? 0.6 : lerp(0.36, 0.2, many)) * wide));
+      const spot: Spot = [(k % 2 ? -1 : 1) * lerp(lo, hi, a), y];
+      const at = this.under(spot, 0.3 + 0.48 * l.dice[3], view);
+      // Assez loin de toutes, elle préfère la gauche : à droite s'ouvre le panneau des vœux. Jamais sous la neige de l'îlot.
+      const good = Math.min(0.22, this.free(l, spot)) - (from ? 0.2 * gap(from, spot) : tall || k % 2 ? 0 : 0.02) - Math.max(0, NEAR - Math.hypot(...at));
+      if (good > best) [best, place] = [good, at];
     }
-    const z = Math.cos(angle) * r;
-    let x = Math.sin(angle) * r + push * (AWAY - z);
-    if (!all) x = side * clamp(side * x, lo * (AWAY - z), hi * (AWAY - z));
-    return [facing + Math.atan2(x, z), clamp(Math.hypot(x, z), NEAR, FAR)];
+    return place;
+  }
+
+  /** Distance, dans l'image, entre un point et la plus proche des autres lumières. */
+  private free(l: Light, spot: Spot) {
+    return this.lights.reduce((d, o) => (o === l ? d : Math.min(d, gap(o.shown, spot))), 9);
+  }
+
+  /** Sa place sur le lac : le nombre d'or les répartit, les plus anciennes au large, et elles tournent toutes ensemble autour de l'îlot. */
+  private spread(l: Light, i: number): Spot {
+    const n = this.lights.length;
+    const far = Math.min(FAR, NEAR + 0.5 + 0.8 * Math.sqrt(n));
+    const r = Math.sqrt(lerp(NEAR ** 2, far ** 2, (i + 0.5) / n));
+    const angle = (l.rank + 1.09) * 0.6180339887 * TAU + (this.calm.matches ? 0 : this.clock * 0.008);
+    return [Math.sin(angle) * r, Math.cos(angle) * r];
   }
 
   /** Avance d'une image. */
@@ -372,8 +360,11 @@ export class Lueurs {
     if (this.fall && ((this.fall.t += dt) > 9 || !lit)) this.fall = null;
     const reading = get('voeu')?.id;
     const near = (x: number, to: number) => x + (to - x) * (1 - Math.exp(-dt * 3));
-    this.hush = near(this.hush, reading || get('outil') ? 1 : 0);
+    const landed = this.fall ? this.fall.t - DROP.time : 9;
+    this.hush = near(this.hush, reading ? 1 : this.lights.some((l) => l.fresh > 0.45) ? 0.8 : get('outil') ? 0.57 : 0);
+    this.crowd = near(this.crowd, this.lights.length);
     const view = this.view();
+    const front = this.front(view);
     this.lights.forEach((l, i) => {
       // Éteinte, elle attend sur place : l'œil traverse la glace, et il n'y a plus de bonne place à chercher.
       if (!lit && !l.on) {
@@ -381,37 +372,81 @@ export class Lueurs {
         return;
       }
       /** Secondes depuis qu'il a touché la glace ; négatif tant qu'il tombe. */
-      const since = this.fall?.light === l ? this.fall.t - DROP.time : 9;
-      if (!lit) l.on = Math.max(0, l.on - dt / 0.8);
-      else if ((l.wait -= dt) <= 0) l.on = since < 0 ? 1 : Math.min(1, l.on + dt / 1.5);
-      l.read = near(l.read, l.wish.id === reading ? 1 : l.wish === this.over ? 0.35 : 0);
-      if (since >= 0) l.fresh *= Math.exp(-dt * (this.calm.matches ? 0.5 : 1.3));
-      this.drift(l, this.home(l, i, view), since, dt, view);
+      const since = this.fall?.light === l ? landed : 9;
+      const mine = l.wish.id === reading;
+      const astray = isNaN(l.base[0]) ? 2 : lit && since > 3.5 ? this.astray(l, i, i < front, mine, view) : 0;
+      l.lost = astray ? l.lost + dt : 0;
+      // Le regard a tourné : elle s'éteint où elle est et se rallume devant nous, chacune à son tour. Rien ne court sur le lac.
+      const leaving = astray && landed > 3.5 && (mine || l.lost > 0.3 + 1.2 * l.dice[0]);
+      if (leaving && astray > 1) l.on = 0;
+      if (!lit || (leaving && l.on)) l.on = Math.max(0, l.on - dt / 0.8);
+      else if ((l.wait -= dt) <= 0) {
+        if (astray && !l.on) this.settle(l, i < front || mine ? this.room(l, view) : this.spread(l, i), view);
+        l.on = since < 0 ? 1 : Math.min(1, l.on + dt / 1.5);
+      }
+      if (isNaN(l.base[0])) return;
+      l.read = near(l.read, mine ? 1 : l.wish === this.over ? 0.35 : 0);
+      if (since >= 0) l.fresh *= Math.exp(-dt * 0.2);
+      this.drift(l, i, i < front, since, dt, view);
       this.shine(l, since, view);
     });
   }
 
-  /** Le mène doucement vers sa place, en flânant. */
-  private drift(l: Light, [to, r]: Spot, since: number, dt: number, { wide }: View) {
-    const [a, b, c, d] = l.dice;
-    const calm = this.calm.matches;
+  private settle(l: Light, [x, z]: Spot, view: View) {
+    const [dx, dz] = this.stroll(l, view);
+    const base = [x - dx, z - dz];
+    Object.assign(l, { base, home: [...base], speed: 0, lost: 0 });
+  }
+
+  /** Sa flânerie, en mètres. Sur un écran étroit elle a moins de place : elle va moins loin. */
+  private stroll({ life: t, dice: [a, b, c, d] }: Light, { wide }: View): Spot {
+    const k = Math.min(1, wide * 2);
+    return [k * (0.17 * Math.sin(t * (0.11 + 0.05 * a) + b * 9) + 0.06 * Math.sin(t * 0.31 + c * 9)), k * (0.17 * Math.cos(t * (0.1 + 0.05 * c) + a * 9) + 0.06 * Math.sin(t * 0.27 + d * 9))];
+  }
+
+  /** Est-elle là où il faut ? 0 : oui. 1 : on la voit, mais mal. 2 : on ne la voit plus, elle peut changer de place sans attendre. */
+  private astray(l: Light, i: number, front: boolean, mine: boolean, view: View) {
+    const { height, wide, rest, low } = view;
+    const [x, y] = [Math.abs(l.shown[0]), l.shown[1]];
+    const along = rest - height / y;
+    const gone = x > 1.12 * wide || y > low * 1.4 || (along < 1.2 && x * rest < BROAD * 0.8);
+    if (mine) return gone ? 2 : 0;
+    if (!front) return gone && gap(l.base, this.spread(l, i)) > 1.6 ? 2 : 0;
+    if (gone) return 2;
+    return x > 0.97 * wide || y > low * 1.15 || along < 1.4 || x < 0.7 * this.edge(y, view) ? 1 : 0;
+  }
+
+  /** La mène doucement vers sa place, en flânant. */
+  private drift(l: Light, i: number, front: boolean, since: number, dt: number, view: View) {
+    const { facing, wide, tall } = view;
     // Pendant qu'un vœu tombe, les autres retiennent leur souffle : aucun ne vient se mettre dessous.
-    const go = calm || (this.fall && this.fall.t < DROP.time + DROP.sink) ? 0 : dt * (1 - l.read);
-    if (since < DROP.sink) {
-      // Il part de là où il est tombé.
-      const { x, z } = this.uniforms.uAt.value;
-      Object.assign(l, { angle: Math.atan2(x, z), far: Math.hypot(x, z), turn: 0, push: 0, life: 0 });
-    } else if (isNaN(l.angle)) [l.angle, l.far] = [to, r];
-    else if (!calm) {
-      [l.angle, l.turn] = spring(l.angle, l.turn, l.angle + wrap(to - l.angle), 3.4, go, 0.75);
-      [l.far, l.push] = spring(l.far, l.push, r, 4, go, 3);
-    } else if (Math.abs(wrap(to - l.angle)) > 0.3 && (l.on -= dt * 2.4) < 0) [l.angle, l.far, l.on] = [to, r, 0]; // sans mouvement, il s'éteint ici et se rallume là-bas
-    const t = (l.life += go);
-    // Sur un écran étroit il a moins de place : il flâne moins loin.
-    const roam = Math.min(1, wide * 2) * ease((since - DROP.sink) / 3);
-    l.x = Math.sin(l.angle) * l.far + roam * (0.2 * Math.sin(t * (0.11 + 0.05 * a) + b * 9) + 0.07 * Math.sin(t * 0.31 + c * 9));
-    l.z = Math.cos(l.angle) * l.far + roam * (0.2 * Math.cos(t * (0.1 + 0.05 * c) + a * 9) + 0.07 * Math.sin(t * 0.27 + d * 9));
-    l.depth = (0.3 + 0.48 * d + 0.06 * Math.sin(t * 0.17 + a * 9)) * (1 - Math.exp(-Math.max(0, since) * 1.9)) + 0.004;
+    const go = this.calm.matches || (this.fall && this.fall.t < DROP.time + DROP.sink) ? 0 : dt * (1 - l.read);
+    const place = front ? l.home : this.spread(l, i);
+    if (gap(l.base, place) < 1.6) l.home = place;
+    // Deux voisines qui se touchent dans l'image s'écartent de côté, très lentement : on ne confond pas deux vœux.
+    let push = 0;
+    const [x, y] = l.shown;
+    const room = tall ? 0.05 : 0.08;
+    for (let j = 0; i < 20 && j < Math.min(20, this.lights.length); j++) {
+      const o = this.lights[j]!;
+      if (o !== l) push += Math.max(0, 1 - gap(o.shown, l.shown) / room) * (x < o.shown[0] ? -1 : 1);
+    }
+    // Celles de devant restent entre le reflet du sapin et le bord de l'image.
+    if (front) push += Math.sign(x) * (clamp((this.edge(y, view) + 0.02 - Math.abs(x)) * 40) - clamp((Math.abs(x) - 0.88 * wide) * 40)) * 2;
+    push = clamp(push, -1, 1) * SPEED * go;
+    l.home[0] += Math.cos(facing) * push;
+    l.home[1] -= Math.sin(facing) * push;
+    // Elle part sans hâte, et ralentit longtemps avant d'arriver.
+    const left = gap(l.base, l.home);
+    l.speed += (Math.min(SPEED, left * 0.5) - l.speed) * (1 - Math.exp(-go * 1.2));
+    const step = Math.min(1, (l.speed * go) / (left || 1));
+    l.base = [lerp(l.base[0], l.home[0], step), lerp(l.base[1], l.home[1], step)];
+    l.life += go;
+    const [dx, dz] = this.stroll(l, view);
+    const roam = ease((since - DROP.sink) / 4);
+    l.x = l.base[0] + roam * dx;
+    l.z = l.base[1] + roam * dz;
+    l.depth = (0.3 + 0.48 * l.dice[3] + 0.06 * Math.sin(l.life * 0.17 + l.dice[0] * 9)) * (1 - Math.exp(-Math.max(0, since) * 1.1)) + 0.004;
     // Au-dessus de la glace, la profondeur est négative.
     if (since < 0) l.depth = -DROP.height * (1 - (1 + since / DROP.time) ** 1.5) - 0.001;
   }
@@ -427,28 +462,35 @@ export class Lueurs {
   }
 
   /** Place dans l'image d'un point du lac, vu à la distance de repos et ramené à un mètre de l'œil : vers la droite, puis vers le bas. */
-  private show([x, z]: Spot, { facing, height }: View): Spot {
-    const k = 1 / Math.max(0.1, AWAY - x * Math.sin(facing) - z * Math.cos(facing));
+  private show([x, z]: Spot, { facing, height, rest }: View): Spot {
+    const k = 1 / Math.max(0.1, rest - x * Math.sin(facing) - z * Math.cos(facing));
     return [(x * Math.cos(facing) - z * Math.sin(facing)) * k, height * k];
+  }
+
+  /** L'inverse : où mettre une lumière, à cette profondeur, pour la voir à cette place dans l'image. */
+  private under([u, v]: Spot, depth: number, { facing, height, rest }: View): Spot {
+    const [along, across] = [rest - height / v, (u * height) / v];
+    const at: Spot = [along * Math.sin(facing) + across * Math.cos(facing), along * Math.cos(facing) - across * Math.sin(facing)];
+    let [x, z] = at;
+    for (let k = 0; k < 3 && depth; k++) {
+      const seen = this.through(x, z, depth);
+      [x, z] = [x + at[0] - seen[0], z + at[1] - seen[1]];
+    }
+    return [x, z];
   }
 
   /** Où on la voit, et avec quel éclat. */
   private shine(l: Light, since: number, view: View) {
-    const { facing, away, height, tall } = view;
     const [a, b, c] = l.dice;
     l.seen = this.through(l.x, l.z, l.depth);
     l.shown = this.show(l.seen, view);
     // Elle respire, chacune à son rythme.
     l.glow = (0.8 + 0.4 * c) * (1 + 0.12 * Math.sin(this.clock * (0.7 + 0.5 * b) + c * 9) + 0.05 * Math.sin(this.clock * 1.7 + a * 9));
     l.glow *= ease(l.on) * (1 + 1.6 * l.on * (1 - l.on)) * (1 + 1.2 * l.read) * (1 + 1.5 * l.fresh);
-    // Nombreuses, ou serrées dans un écran étroit, elles brillent un peu moins.
-    l.glow *= (tall ? 0.84 : 1) * (1 - 0.28 * ease((this.lights.length - 10) / 60));
-    // Devant le reflet du sapin, elles se font discrètes : c'est lui qu'on regarde.
-    const along = l.seen[0] * Math.sin(facing) + l.seen[1] * Math.cos(facing);
-    const across = Math.abs(l.seen[0] * Math.cos(facing) - l.seen[1] * Math.sin(facing));
-    const k = 1 / Math.max(0.1, away - along);
-    const mirror = along > 0 ? ease((BROAD * (1 - (height * along * k) / TALL) - across * away * k) * 3) : 0;
-    l.glow *= 1 - (0.4 * this.hush + 0.62 * mirror) * (1 - l.read);
+    // Les premières se voient de loin. Nombreuses, ou serrées dans un écran étroit, elles brillent un peu moins.
+    l.glow *= (view.tall ? 0.84 : 1) * (1 + 0.4 * ease((7 - this.crowd) / 3)) * (1 - 0.28 * ease((this.crowd - 10) / 60));
+    // Elles s'effacent devant celle qu'on lit, et devant celle qui arrive.
+    l.glow *= 1 - 0.7 * this.hush * (1 - l.read) * (1 - l.fresh);
     // Pendant sa chute, un vœu éclaire la glace de plus en plus.
     if (since < 0) l.glow *= Math.min(1, 0.09 / (l.depth ** 2 + 0.06));
   }
@@ -463,14 +505,17 @@ export class Lueurs {
     for (const l of this.lights) {
       if (l.glow < 0.004) continue;
       this.at.setXYZW(n, l.x, l.z, l.depth, l.glow);
-      this.look.setXYZW(n++, ...l.seen, ...this.tint(l));
+      this.look.setXYZW(n, ...l.seen, ...this.tint(l));
+      this.read.setX(n++, l.read);
     }
     if (!n && !blank) return;
     this.lake.geometry.instanceCount = Math.max(1, n);
-    this.at.needsUpdate = this.look.needsUpdate = true;
+    this.at.needsUpdate = this.look.needsUpdate = this.read.needsUpdate = true;
     this.ember.visible = blank || t < DROP.time + 0.35;
     this.ring.visible = blank || (t > DROP.time && t < DROP.time + 3.4);
     u.uT.value = t;
+    u.uClock.value = this.clock;
+    u.uTall.value = w < h ? 1 : 0;
     u.uCam.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     u.uDepth.value = depth;
     u.uSize.value.set(w, h);
@@ -497,7 +542,7 @@ export class Lueurs {
   /** Où dérive un vœu : de l'autre côté, son étoile part de là. */
   place(id: string): [number, number] | null {
     const l = this.lights.find((x) => x.wish.id === id);
-    return l && !isNaN(l.angle) ? [l.x, l.z] : null;
+    return l && !isNaN(l.base[0]) ? [l.x, l.z] : null;
   }
 
   /** Le regard rencontre-t-il la neige de l'îlot ou les branches avant d'atteindre cette lumière ? */

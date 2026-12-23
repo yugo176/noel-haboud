@@ -9,7 +9,7 @@ import { forest } from './scene/panorama';
 import { WishStars } from './scene/wishStars';
 import { World } from './scene/world';
 import type { Gift } from './gift';
-import { get, on, set } from './state';
+import { get, on, set, type Wish } from './state';
 import { Crack } from './story/crack';
 import { Story } from './story/story';
 import { Hang } from './tree/hang';
@@ -388,12 +388,13 @@ export class Stage {
     if (calling) this.crack.invite(spot.x, spot.z);
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
-    this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
     this.wishStars.draw(renderer, pipe.depth, pipe.outW, pipe.outH, story.open);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     if (!this.posing) this.hang.draw(renderer, camera, pipe, this.time);
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
+    // Après les flocons : une lumière brille au travers.
+    this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
   }
 
   /** Point du lac où l'on voit l'étoile du reflet : c'est là qu'on invite à poser le doigt. */
@@ -472,33 +473,39 @@ export class Stage {
   private listen() {
     const { orbit, story } = this;
     for (const sign of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) addEventListener(sign, () => (this.touched = performance.now()), { passive: true });
+    /** Le vœu que l'appui a trouvé, et si cet appui vient du clavier. */
+    let aimed: Wish | null = null;
+    let keys = false;
+    for (const sign of ['pointerdown', 'keydown'] as const) this.canvas.addEventListener(sign, () => (keys = sign === 'keydown'));
     gestures(this.canvas, {
       press: (x, y) => {
+        aimed = null;
         story.touch();
         // Un geste pendant l'arrivée : on ne le fait pas attendre.
         if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
         // Le sapin s'allumait seul : ce geste-là est celui du visiteur.
         if (get('phase') === 'appel') return story.press();
         const on = this.touch(x, y);
+        // Un vœu sous le doigt : on va le lire. Au clavier, on n'a rien pour viser : ce sera le plus proche.
+        const reach = keys && !story.ready ? Infinity : undefined;
+        aimed = get('passage') ? null : (this.lueurs.pick(x, y, reach) ?? this.wishStars.pick(x, y, reach));
         if (!story.ready || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
         const go = () => {
+          aimed = null;
           const p = on ?? this.spot();
           this.crack.aim(p.x, p.z, Math.floor(performance.now()));
           story.press();
         };
-        // Un vœu sous le doigt : un appui bref va le lire, un appui long rejoue l'allumage.
-        if (this.lueurs.pick(x, y)) this.late = window.setTimeout(go, 360);
+        // Tant que l'allumage peut se rejouer, un appui long le rejoue, même sur un vœu.
+        if (aimed) this.late = window.setTimeout(go, 360);
         else go();
       },
       release: (tap, x, y) => {
         clearTimeout(this.late);
         story.release();
         if (get('passage')) return;
-        if (!tap && get('outil') === 'decorer' && this.canvas.matches(':focus-visible')) return this.give(this.hang.near(this.camera));
-        // Au clavier, on n'a rien pour viser : c'est le vœu le plus proche qui s'ouvre.
-        const reach = tap ? undefined : Infinity;
-        const wish = (tap || this.canvas.matches(':focus-visible')) && (this.lueurs.pick(x, y, reach) ?? this.wishStars.pick(x, y, reach));
-        if (wish) set('voeu', wish);
+        if (keys && get('outil') === 'decorer') return this.give(this.hang.near(this.camera));
+        if (aimed) set('voeu', aimed);
         else if (tap) this.tap(x, y);
       },
       cancel: () => {
