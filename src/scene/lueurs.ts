@@ -316,7 +316,8 @@ export class Lueurs {
 
   private view(): View {
     const { x, y: height, z } = this.camera.position;
-    const wide = 1 / this.camera.projectionMatrix.elements[0]!;
+    // De l'autre côté de la glace, l'image est en miroir : ce nombre y devient négatif.
+    const wide = Math.abs(1 / this.camera.projectionMatrix.elements[0]!);
     return { facing: Math.atan2(x, z), away: Math.hypot(x, z), height, wide, tall: wide < 0.3 };
   }
 
@@ -374,6 +375,11 @@ export class Lueurs {
     this.hush = near(this.hush, reading || get('outil') ? 1 : 0);
     const view = this.view();
     this.lights.forEach((l, i) => {
+      // Éteinte, elle attend sur place : l'œil traverse la glace, et il n'y a plus de bonne place à chercher.
+      if (!lit && !l.on) {
+        l.glow = 0;
+        return;
+      }
       /** Secondes depuis qu'il a touché la glace ; négatif tant qu'il tombe. */
       const since = this.fall?.light === l ? this.fall.t - DROP.time : 9;
       if (!lit) l.on = Math.max(0, l.on - dt / 0.8);
