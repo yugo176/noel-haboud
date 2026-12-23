@@ -7,7 +7,7 @@ import { Lueurs } from './scene/lueurs';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
 import { World } from './scene/world';
-import { get, on, set } from './state';
+import { get, on, set, type Wish } from './state';
 import { Crack } from './story/crack';
 import { Story } from './story/story';
 import { Sparkle } from './tree/sparkle';
@@ -280,10 +280,11 @@ export class Stage {
     if (calling) this.crack.invite(spot.x, spot.z);
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
-    this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
+    // Après les flocons : une lumière brille au travers.
+    this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
   }
 
   /** Point du lac où l'on voit l'étoile du reflet : c'est là qu'on invite à poser le doigt. */
@@ -306,23 +307,27 @@ export class Stage {
   private listen() {
     const { orbit, story } = this;
     for (const sign of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) addEventListener(sign, () => (this.touched = performance.now()), { passive: true });
+    /** Le vœu que l'appui a trouvé, et si cet appui vient du clavier. */
+    let aimed: Wish | null = null;
+    let keys = false;
+    for (const sign of ['pointerdown', 'keydown'] as const) this.canvas.addEventListener(sign, () => (keys = sign === 'keydown'));
     gestures(this.canvas, {
       press: (x, y) => {
         story.touch();
         // Un geste pendant l'arrivée : on ne le fait pas attendre.
         if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
         const on = this.touch(x, y);
-        // Un vœu sous le doigt : on va le lire, on ne rejoue pas l'allumage.
-        if (!story.ready || this.lueurs.pick(x, y) || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
+        // Un vœu sous le doigt : on va le lire, on ne rejoue pas l'allumage. Au clavier, on n'a rien pour viser : ce sera le plus proche.
+        aimed = this.lueurs.pick(x, y, keys && !story.ready ? Infinity : undefined);
+        if (!story.ready || aimed || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
         const p = on ?? this.spot();
         this.crack.aim(p.x, p.z, Math.floor(performance.now()));
         story.press();
       },
-      release: (tap, x, y) => {
+      release: () => {
         story.release();
-        // Au clavier, on n'a rien pour viser : c'est le vœu le plus proche qui s'ouvre.
-        const wish = tap ? this.lueurs.pick(x, y) : this.canvas.matches(':focus-visible') && this.lueurs.pick(x, y, Infinity);
-        if (wish) set('voeu', wish);
+        // Appui bref ou long, peu importe : l'histoire apprend à garder le doigt posé.
+        if (aimed) set('voeu', aimed);
       },
       cancel: () => story.release(true),
       turn: (dx, dy) => {
