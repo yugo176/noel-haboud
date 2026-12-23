@@ -31,6 +31,7 @@ export class Story {
   press() {
     this.held = true;
     this.idle = 0;
+    set('hatif', false);
     // Le sapin s'allumait seul : le visiteur prend la main.
     if (get('phase') === 'appel') set('seul', false);
     if (!this.ready) return;
@@ -42,10 +43,13 @@ export class Story {
     set('phase', 'appel');
   }
 
-  release() {
+  /** slid : le doigt a glissé pour tourner autour du sapin, ce n'était pas un appui trop court. */
+  release(slid = false) {
     this.held = false;
     this.idle = 0;
-    if (get('phase') === 'appel' && get('geste') >= 1) this.begin('silence');
+    if (get('phase') !== 'appel') return;
+    if (get('geste') >= 1) this.begin('silence');
+    else set('hatif', !slid);
   }
 
   /** Quelqu'un regarde ou tourne : on n'allume pas à sa place. */

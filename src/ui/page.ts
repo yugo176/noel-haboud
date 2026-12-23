@@ -4,13 +4,13 @@ const $ = <E extends HTMLElement>(q: string) => document.querySelector<E>(q)!;
 const finger = matchMedia('(pointer: coarse)');
 
 /** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. */
-function hint(phase: Phase, full: boolean, early: boolean): string {
+function hint(phase: Phase, full: boolean): string {
   if (phase === 'panne') return 'Ce navigateur ne sait pas animer le sapin. Essayez avec une version récente de Chrome, Safari ou Firefox.';
   const touch = finger.matches;
   if (phase === 'appel' && full) return 'Relâchez.';
   if (phase === 'allume' && get('seul')) return touch ? 'Posez le doigt sur la glace pour l’allumer vous-même.' : 'Appuyez sur la glace pour l’allumer vous-même.';
   if (phase !== 'ouverture') return '';
-  if (early) return touch ? 'Gardez le doigt un peu plus longtemps.' : 'Gardez le bouton enfoncé un peu plus longtemps.';
+  if (get('hatif')) return touch ? 'Gardez le doigt un peu plus longtemps.' : 'Gardez le bouton enfoncé un peu plus longtemps.';
   return touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.';
 }
 
@@ -19,7 +19,6 @@ export function page() {
   const say = $('#consigne');
   const sound = $<HTMLButtonElement>('#son');
   let shown = '';
-  let early = false;
   let wait = 0;
 
   const tell = (text: string) => {
@@ -32,13 +31,13 @@ export function page() {
       if (text) say.classList.remove('change');
     }, say.textContent ? 260 : 0);
   };
-  const refresh = () => tell(hint(get('phase'), get('geste') >= 1, early));
+  const refresh = () => tell(hint(get('phase'), get('geste') >= 1));
 
-  on('phase', (phase, before) => {
+  on('phase', (phase) => {
     document.body.dataset.etape = phase;
-    early = phase === 'ouverture' && before === 'appel';
     refresh();
   });
+  on('pres', (near) => document.body.toggleAttribute('data-pres', near));
   on('geste', (now, before) => {
     if (now >= 1 !== before >= 1) refresh();
   });

@@ -150,6 +150,7 @@ export class Stage {
     this.fall += dt * this.story.snow * (this.calm.matches ? 0.35 : 1);
     this.wave = (this.wave + dt / 3.4) % 1;
     const moving = this.orbit.update(dt, this.aspect);
+    set('pres', this.orbit.zoom > 1.2);
     this.aim();
     let fresh = false;
     if (moving) {
@@ -222,7 +223,7 @@ export class Stage {
         story.press();
       },
       release: () => story.release(),
-      cancel: () => story.release(),
+      cancel: () => story.release(true),
       turn: (dx, dy) => {
         story.touch();
         if (get('phase') === 'appel') return;

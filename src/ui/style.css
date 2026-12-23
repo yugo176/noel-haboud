@@ -113,7 +113,11 @@ main {
     filter: blur(9px);
   }
 }
-/* Pendant le geste, il ne reste que la lumière. */
+/* Pendant le geste, ou quand on s'approche du sapin, il ne reste que la lumière. */
+[data-pres] #consigne {
+  opacity: 0;
+}
+[data-pres] #titre,
 body:not([data-etape='chargement'], [data-etape='ouverture'], [data-etape='panne']) #titre {
   opacity: 0;
   transform: translateY(14px);
@@ -167,6 +171,9 @@ button:hover {
   display: flex;
   gap: 9px;
   align-items: center;
+}
+#son[hidden] {
+  display: none;
 }
 #son i {
   width: 15px;

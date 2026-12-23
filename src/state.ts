@@ -21,10 +21,14 @@ export interface State {
   chargement: number;
   /** Part du geste accomplie tant que le doigt reste posé, de 0 à 1. */
   geste: number;
+  /** Vrai si le dernier appui sur la glace a été trop court. */
+  hatif: boolean;
   /** Hauteur atteinte par la lumière dans le vrai sapin, de 0 à 1. */
   montee: number;
   /** Vrai si le sapin s'est allumé tout seul, faute de geste : le premier geste rejouera la scène. */
   seul: boolean;
+  /** Vrai quand on s'est approché du sapin : les mots s'effacent. */
+  pres: boolean;
   /** Vrai quand on regarde depuis l'autre côté de la glace. */
   dessous: boolean;
   /** Numéro de la palette choisie. */
@@ -44,8 +48,10 @@ const state: State = {
   phase: 'chargement',
   chargement: 0,
   geste: 0,
+  hatif: false,
   montee: 0,
   seul: false,
+  pres: false,
   dessous: false,
   palette: 0,
   boules: 0,
