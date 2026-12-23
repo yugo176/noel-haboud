@@ -2,6 +2,7 @@ import * as T from 'three';
 import { LIGHT, NOISE } from '../render/glsl';
 import { material } from '../render/shared';
 import type { TreeFile } from './data';
+import type { Palette } from './palettes';
 
 const quad = () => {
   const g = new T.InstancedBufferGeometry();
@@ -70,24 +71,6 @@ export function wireGeometry(tree: TreeFile): T.BufferGeometry {
 }
 
 /* ---------- boules ---------- */
-
-export interface Palette {
-  name: string;
-  /** Teinte, puis finition : 0 miroir, 1 satin, 2 pailletée. */
-  balls: { color: [number, number, number]; finish: number; share: number }[];
-}
-
-export const PALETTES: Palette[] = [
-  {
-    name: 'Rouge et or',
-    balls: [
-      { color: [0.62, 0.01, 0.018], finish: 0, share: 0.34 },
-      { color: [0.44, 0.006, 0.014], finish: 1, share: 0.22 },
-      { color: [1.0, 0.63, 0.18], finish: 0, share: 0.22 },
-      { color: [0.92, 0.55, 0.14], finish: 2, share: 0.22 },
-    ],
-  },
-];
 
 export function baubleGeometry(list: [number, number, number, number][], palette: Palette, bulbs: Float32Array): T.InstancedBufferGeometry {
   const g = quad();

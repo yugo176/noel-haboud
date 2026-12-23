@@ -29,9 +29,12 @@ export interface State {
   seul: boolean;
   /** Vrai quand on s'est approché du sapin : les mots s'effacent. */
   pres: boolean;
-  /** Vrai quand on regarde depuis l'autre côté de la glace. */
+  /** Vrai quand on regarde depuis l'autre côté de la glace. La page le demande, la scène fait la bascule : `passage` est vrai tant qu'elle dure. */
   dessous: boolean;
-  /** Numéro de la palette choisie. */
+  passage: boolean;
+  /** Ce que le visiteur est en train de faire : accrocher des boules, ou rien de particulier. */
+  outil: 'decorer' | null;
+  /** Numéro de la palette choisie, dans PALETTES. */
   palette: number;
   /** Nombre de boules accrochées par le visiteur. */
   boules: number;
@@ -54,6 +57,8 @@ const state: State = {
   seul: false,
   pres: false,
   dessous: false,
+  passage: false,
+  outil: null,
   palette: 0,
   boules: 0,
   voeux: [],

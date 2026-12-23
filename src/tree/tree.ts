@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { mesh, U } from '../render/shared';
 import { loadTree, type TreeFile } from './data';
-import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, capMaterial, PALETTES, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
+import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, capMaterial, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
 import { lightVolume } from './lightVolume';
 import { fewNeedles, lightNeedles, needleGeometry, needleMaterials } from './needles';
+import { PALETTES } from './palettes';
 import { snowGeometry, snowMaterials } from './snow';
 import { ribbonGeometry, trunkGeometry, woodMaterials } from './wood';
 

@@ -21,6 +21,7 @@ const shots = (): Plugin => ({
 
 export default defineConfig({
   root: import.meta.dirname,
+  cacheDir: '.tmp/vite',
   plugins: [shots()],
   build: { target: 'es2022', assetsInlineLimit: 0 },
   server: { watch: { ignored: ['**/.tmp/**', '**/sources/**', '**/tools/**', '**/api/**', '**/lib/**', '**/tests/**'] } },
