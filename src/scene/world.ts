@@ -41,7 +41,7 @@ void main(){ vec2 P=turned((u-.5)*${ICE.toFixed(1)}); float r=length(P);
   // Distances en mètres.
   float c1=crack(P*.30+.11*b+.005*e+3.)/.30;
   float c2=crack(P*1.05+.10*b+.010*e+9.)/1.05;
-  float drift=smoothstep(.50,.64,fb(P*vec2(.55,.8)+vec2(4.,1.))+.17*smoothstep(8.,14.,r)-.42*(1.-smoothstep(6.5,10.,r)));
+  float drift=smoothstep(.50,.64,fb(P*vec2(.55,.8)+vec2(4.,1.))+.17*smoothstep(8.,14.,r)-.42*(1.-smoothstep(8.5,11.5,r)));
   float shore=smoothstep(10.8,13.6,r+2.2*n2(P*.35)),skirt=smoothstep(.10,.62,(2.25-r)*.62+1.3*(drift*.4+fb(P*2.4+31.)-.5)+.35*(fine-.5));
   float snow=max(max(drift*smoothstep(.25,.75,fine+.35*drift+.2),shore),skirt*.96);
   vec2 Q=P+1.5*vec2(n2(P*.42+5.),n2(P*.42+23.)),wd=vec2(dot(Q,vec2(.8,.6)),dot(Q,vec2(-.6,.8))); float frost=clamp(.75*smoothstep(.46,.80,fb(P*1.3+9.))+.75*smoothstep(.52,.74,fb(wd*vec2(.42,2.1)+20.)),0.,1.);
@@ -203,7 +203,7 @@ void main(){ vec4 c=texture(uT,u,uLod); if(c.a<.004) discard; vec3 e=c.rgb/c.a; 
         fragment: /* glsl */ `in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}
 void main(){ float r=length(vP.xz),thin=smoothstep(-.004,.030,vP.y),a=smoothstep(.1,.9,thin+.5*(.6*n2(vP.xz*17.)+.4*n2(vP.xz*47.)-.5)); if(a<.02||a<dither()) discard; vec3 V=normalize(uEye-vP),N=snowBump(vP,normalize(vN),.8),S,G;
   float sky=mix(.16,.95,smoothstep(.15,1.25,r)); vec3 P=vP+N*.005; vec2 j=uJ2*11.,k=vec2(-j.y,j.x)+.006; float sh=.25*(moonVis(P,j)+moonVis(P,-j)+moonVis(P,k)+moonVis(P,-k)); snowLit(vP,N,sky,sh,V,S,G);
-  float up=smoothstep(.03,.14,vP.y); S*=mix(.46,.70,up)*mix(.55,1.,smoothstep(.45,1.35,r)); G=G*1.2*up+pool(vP)*mix(1.,1.2+.5*N.y,up);
+  float up=smoothstep(.03,.14,vP.y); S*=mix(.28,.42,up)*mix(.62,1.,smoothstep(.45,1.35,r)); G=G*1.2*up+pool(vP)*mix(1.,1.2+.5*N.y,up);
   // Sous la glace, c'est la neige du sapin allumé : dorée près du tronc, presque éteinte au bord.
   if(uMir<0.) put(S*.40,G*vec3(1.,.80,.50)*mix(.34,.0,smoothstep(.40,1.15,r))); else put2(S,G,glint(vP)); }`,
       });
@@ -237,7 +237,7 @@ void main(){ vec3 D=normalize(vP-uEye); vec3 R=vec3(D.x,-D.y,D.z); float F=1.-cl
       vertex: plane,
       fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}${MIST}
 void main(){ float a=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5).b; if(a<.02||a<dither()) discard; vec3 V=uEye-vP; float dist=length(V); V/=dist; vec3 S,G;
-  snowLit(vP,snowBump(vP,vec3(0,1,0),.55),.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G); put2(mist(S*.56,dist),pool(vP),glint(vP)); }`,
+  snowLit(vP,snowBump(vP,vec3(0,1,0),.55),.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G); put2(mist(S*.34,dist),pool(vP),glint(vP)); }`,
     });
     // Givre et fissures : un voile, le reflet continue de briller à travers.
     const frost = material({
@@ -252,8 +252,8 @@ void main(){ vec2 uv=vP.xz/${ICE.toFixed(1)}+.5; vec4 b=texture(uIce,uv); vec3 V
   vec2 gx=dFdx(uv),gy=dFdy(uv); float deep=0.; if(b.r<.8) deep=1.-smoothstep(.003,.030,textureGrad(uIce,uv-V.xz/max(V.y+.35,.2)*${(0.028 / ICE).toFixed(6)},gx,gy).r*.12);
   float near=min(1.,halo(vP,vec3(-V.x,V.y,-V.z)).r*15.);
   // De près, le givre se résout en fines aiguilles couchées dans deux sens ; devant le reflet, il s'efface.
-  float grit=.5; if(dist<8.&&b.a>.01){ vec2 q=vP.xz; float side=smoothstep(.36,.64,n2(q*11.)); grit=mix(n2(vec2(dot(q,vec2(.80,.60))*57.,dot(q,vec2(-.60,.80))*270.)),n2(vec2(dot(q,vec2(.34,-.94))*57.+7.,dot(q,vec2(.94,.34))*270.)),side); }
-  float fog=b.a*.30*mix(1.,.50+.95*smoothstep(.20,.86,grit),smoothstep(8.,3.,dist))*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
+  float grit=.5; if(dist<8.&&b.a>.01){ vec2 q=vP.xz; float side=smoothstep(.36,.64,n2(q*11.)); grit=.42*mix(n2(vec2(dot(q,vec2(.80,.60))*57.,dot(q,vec2(-.60,.80))*230.)),n2(vec2(dot(q,vec2(.34,-.94))*57.+7.,dot(q,vec2(.94,.34))*230.)),side)+.58*n2(q*96.+3.*n2(q*31.)); }
+  float fog=b.a*.30*mix(1.,.50+.95*smoothstep(.20,.86,grit),smoothstep(8.,3.,dist))*smoothstep(.8,2.6,dist)*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
   float sh=moonVis(vP+vec3(0,.004,0),uJ2); vec3 S=vec3(.80,.85,.92)*(uAmb*.93+uMoonC*.36*sh+uMoonC*vec3(.05,.09,.16)*(.35+.65*sh))*.42;
   // Devant le reflet allumé, fissures et givre prennent sa lumière.
   vec3 up=vec3(1.,.52,.16)*(k*1.35+deep*.16+fog*.45)*near*near*.62; S*=1.-.80*near;

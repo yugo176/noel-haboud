@@ -43,6 +43,11 @@ export class Watch {
   /** Rythme de l'écran, appris quand il n'y a presque rien à dessiner : un téléphone économe peut plafonner à 30 images par seconde. */
   private beat = 16.7;
 
+  /** Rythme mesuré avant le premier mouvement. */
+  start(ms: number) {
+    this.beat = Math.max(8, Math.min(50, ms));
+  }
+
   learn(ms: number) {
     if (ms < 60) this.beat += Math.sign(ms - this.beat) * 0.5;
   }

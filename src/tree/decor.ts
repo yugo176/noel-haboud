@@ -28,8 +28,8 @@ void main(){ q=aQ; float d=length(uEye-aC); float r=uMir<0.?.0125:.0088, rp=max(
   vec3 V=(uEye-aC)/d, X=normalize(cross(vec3(0,1,0),V)), Y=cross(V,X); gl_Position=place(aC+(X*aQ.x+Y*aQ.y)*rp+V*.006); }`,
     fragment: /* glsl */ `
 in vec2 q; in float vF; uniform vec3 uWarm;
-void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.56,.22),vec3(1.,.80,.52),smoothstep(.8,.0,r));
-  put(vec3(.012,.013,.016),c*(uMir<0.?1.55:3.4)*vF*(1.25-.6*r)); }`,
+void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.56,.22),uMir<0.?vec3(1.,.66,.32):vec3(1.,.80,.52),smoothstep(.8,.0,r));
+  put(vec3(.012,.013,.016),c*(uMir<0.?1.1:3.4)*vF*(1.25-.6*r)); }`,
   });
 }
 
@@ -153,11 +153,11 @@ void main(){
   float gold=smoothstep(.15,.45,col.g); vec3 tint=mix(vec3(1.75,.92,.85),vec3(1.64,1.0,.66),gold),amber=mix(vec3(1.),vec3(1.,1.16,1.1),gold);
   vec3 spec=mix(col*amber,vec3(1.),.06+.80*F),cool=mix(col*tint,vec3(1.),.05+.80*F);
   float ml=max(0.,dot(R,uMoonL)); vec3 S=env*cool*1.7+cool*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*tint*(uAmb*(.5+.5*N.y)*.22+uMoonC*sh*max(0.,dot(N,uMoonL))*.12);
-  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,uMir<0.?60.:520.,sharp);
+  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,uMir<0.?60.:190.,sharp);
   float k=lamp(P,R,l0,e)+lamp(P,R,l1,e)+lamp(P,R,l2,e)+lamp(P,R,l3,e);
   vec3 q=R*7.+vB.xyz*31.; vec3 c=fract(q)-.5; float far=smoothstep(.16,.02,length(c))*step(.72,h1(floor(q)))*inside; // guirlandes plus lointaines
   float seen=warmAt(P+R*.16).x*mix(.35,1.,inside);
-  vec3 G=col*amber*uWarm*L.x*uK*(.10+.22*nl)*mix(1.,.40,sharp)+spec*vec3(1.,.74,.42)*(k*mix(.9,uMir<0.?1.85:16.,sharp)+far*1.6*sharp)+spec*vec3(1.,.55,.22)*uK*mix(L.x*.10*(1.-.5*nv),seen*.30,sharp);
+  vec3 G=col*amber*uWarm*L.x*uK*(.10+.22*nl)*mix(1.,.40,sharp)+spec*vec3(1.,.74,.42)*(k*mix(.9,uMir<0.?1.85:5.8,sharp)+far*1.6*sharp)+spec*vec3(1.,.55,.22)*uK*mix(L.x*.10*(1.-.5*nv),seen*.30,sharp);
   float cap=uSnow*step(.35,fract(vB.x*91.7))*smoothstep(.80,.88,N.y+.16*(n3(P*55.)-.5)+.10*(n3(P*140.)-.5)+.05*fract(vB.z*57.)); // un peu de neige sur le dessus
   if(cap>0.){ vec3 a=vec3(.80,.85,.92); S=mix(S,a*(uAmb*.85+uMoonC*max(0.,dot(N,uMoonL))*sh*.8),cap); G=mix(G,vec3(.9,.8,.62)*uWarm*L.x*nl*uK*.6,cap); }
   if(uMir<0.) put(S,G);

@@ -67,7 +67,7 @@ void main(){ q=aQ; vMir=aC.w; gl_Position=vec4(2.,2.,2.,1.); vI=vec2(0.);
   for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0.):vec2(i<3?float(i*2-3):0.,i>2?float(i*2-7):0.)*2.; see+=step(z,textureLod(uDepth,s+o/uSize,0.).r); } see*=.2; if(see<=0.) return;
   // Un souffle lent, et de loin en loin un éclat en croix.
   float breath=.5+.5*sin(uTime*mix(.9,2.3,aR.x)+aR.y*6.283),glint=pow(.5+.5*sin(uTime*mix(.45,1.05,aR.z)+aR.w*6.283),26.);
-  vI=vec2(mix(.10,.62,breath*breath)+burst*1.3,glint*.95+burst)*on*see*(aC.w>0.?1.:.62);
+  vI=vec2(mix(.10,.62,breath*breath)+burst*1.3,glint*.95+burst)*on*see*(aC.w>0.?1.:mix(.62,.40,smoothstep(.5,3.,uLit.x)));
   float r=max(.085,uPx*d*7.); vec3 X=normalize(cross(vec3(0,1,0),V)),Y=aC.w>0.?cross(V,X):vec3(0.,1.7,0.);
   gl_Position=uCam*vec4(P+V*.03+(X*aQ.x+Y*aQ.y)*r,1.); }`,
         fragmentShader: /* glsl */ `precision highp float; in vec2 q; flat in vec2 vI; flat in float vMir; out vec4 o;

@@ -105,7 +105,7 @@ void main(){ float r=length(q),d=r-uWave.x; if(d>1.6||r>14.5) discard; ${hidden}
   float some=n2(q*.9+7.),big=mix(.30,1.,smoothstep(.15,.65,some)),fine=.50*smoothstep(.45,.80,some);
   float line=big*(1.-smoothstep(0.,w,m.x))+fine*(1.-smoothstep(0.,w,m.y)),glow=big*exp(-m.x*34.)*.34+fine*exp(-m.y*46.)*.20;
   float crest=exp(-d*d*1.5),trail=smoothstep(.6,-.8,d)*exp(d*.30);
-  float a=uWave.y*((line+glow)*(crest+.55*trail)+b.a*(.50*crest+.10*trail)+.05*crest)*smoothstep(1.1,2.4,r)*smoothstep(14.5,11.,r); a=min(a,1.3); o=vec4(${GOLD}*a,min(1.,a*.9)); }`,
+  float a=uWave.y*((line+glow)*(crest+.55*trail)+b.a*.14*crest+.04*crest)*smoothstep(1.1,2.4,r)*smoothstep(14.5,11.,r); a=min(a,1.3); o=vec4(${GOLD}*a,min(1.,a*.9)); }`,
     });
     this.wave = new T.Mesh(quad, wave);
     for (const m of [this.line, this.ring, this.wave]) {

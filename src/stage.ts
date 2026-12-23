@@ -97,12 +97,34 @@ export class Stage {
     // Un premier tracé à blanc : la fissure ne doit pas hésiter quand le doigt se pose.
     this.crack.aim(0, 3, 7);
     this.crack.draw(this.renderer, this.camera, this.pipe.depth, this.pipe.outW, this.pipe.outH, 0, 0.5, 0.5, [0.5, 1]);
+    await this.rhythm();
     addEventListener('resize', () => {
       if (get('phase') === 'arrivee') this.orbit.glide(opening(this.aspect), 1);
       else if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
     });
     this.listen();
+  }
+
+  /** Rythme de l'écran, mesuré à vide avant le premier mouvement : un téléphone économe plafonne à 30 images par seconde. */
+  private async rhythm() {
+    if (document.hidden) return;
+    const gaps: number[] = [];
+    await new Promise<void>((done) => {
+      const end = setTimeout(done, 500);
+      let last = 0;
+      const tick = (now: number) => {
+        if (last) gaps.push(now - last);
+        last = now;
+        if (gaps.length < 8) requestAnimationFrame(tick);
+        else {
+          clearTimeout(end);
+          done();
+        }
+      };
+      requestAnimationFrame(tick);
+    });
+    if (gaps.length > 3) this.watch.start(gaps.sort((a, b) => a - b)[gaps.length >> 1]!);
   }
 
   get aspect() {
@@ -180,6 +202,8 @@ export class Stage {
 
   start() {
     this.last = performance.now();
+    // Une minute sans panne : la puce tient, on oublie les précédentes.
+    setTimeout(() => remember('sapin-pannes', ''), 60_000);
     if (recall('sapin-allume')) {
       remember('sapin-allume', '');
       this.story.resume();
