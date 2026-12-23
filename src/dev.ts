@@ -28,6 +28,8 @@ export function install(stage: Stage) {
     stage.story.front = front;
     stage.time = stage.fall = 41.3;
     stage.resize();
+    // Autre point de vue : l'image précédente ne doit pas transparaître.
+    pipe.restart();
     orbit.update(0, stage.aspect);
     stage.aim();
   };
