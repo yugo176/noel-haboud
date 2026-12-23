@@ -13,7 +13,7 @@ const TIME = { under: 0.8, air: 1.35, swing: 2.4, fade: 0.3, fall: 0.95, sink: 0
 /** Boules qui flottent sous la glace pendant qu'on décore : place en largeur, puis distance au tronc. Le reflet reste dégagé, et les mots de gauche aussi. */
 const WAITING: [side: number, out: number][] = [[-0.52, 2.72], [0.56, 3.3], [0.79, 2.68], [1, 3.12], [0.4, 4], [0.8, 4.1]];
 /** Sur un écran en hauteur : près de l'îlot, au-dessus de la rangée des palettes. */
-const WAITING_HIGH: typeof WAITING = [[-0.66, 2.62], [0.7, 2.9], [-0.93, 2.92], [0.95, 2.6]];
+const WAITING_HIGH: typeof WAITING = [[-0.66, 2.62], [0.7, 2.9], [-0.85, 2.92], [0.87, 2.6]];
 const DUST = 66;
 const ICE = 29; // taille de l'image de la glace, en mètres
 

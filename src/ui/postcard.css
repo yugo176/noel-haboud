@@ -171,7 +171,7 @@
   }
   /* Un tirage posé sur la plaque, entier. */
   #cadeau canvas {
-    height: min(calc(100dvh - 404px), 100vw);
+    height: min(calc(100dvh - 412px), 100vw);
     min-height: 210px;
     margin: 18px auto 0;
     border-radius: 6px;
