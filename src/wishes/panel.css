@@ -167,8 +167,24 @@
   color: var(--voeu-or);
   font-variant-numeric: tabular-nums;
 }
-/* Une erreur prend toute la ligne ; la lettre suivante l'efface et ramène le compteur. */
-.voeu-souci:not(:empty) + .voeu-reste {
+/* Un simple lien : il ne fait pas d'ombre au bouton. Le doigt a droit à un peu plus que ses lettres. */
+.voeu-panneau .voeu-ailleurs {
+  position: relative;
+  margin: 5px 0 7px -12px; /* à gauche : l'écart laissé par l'erreur, quand il n'y en a pas */
+  border: 0;
+  border-radius: 4px;
+  color: var(--voeu-doux);
+  font-size: 15px;
+  text-decoration: underline 1px rgb(255 207 135 / 0.6);
+  text-underline-offset: 4px;
+}
+.voeu-ailleurs::before {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+/* Une erreur prend toute la ligne ; la lettre suivante l'efface et ramène le reste. */
+.voeu-souci:not(:empty) ~ * {
   display: none;
 }
 .voeu-pied {
@@ -353,6 +369,9 @@
   .voeu-sous {
     margin: 4px 0;
   }
+  .voeu-panneau .voeu-ailleurs {
+    margin-block: 0;
+  }
   .voeu-pied {
     row-gap: 10px;
   }
@@ -405,6 +424,9 @@
     min-height: 0;
     margin: 2px 0;
   }
+  .voeu-panneau .voeu-ailleurs {
+    display: none;
+  }
   .voeu-pied {
     row-gap: 4px;
   }
@@ -434,7 +456,7 @@
   .voeu-panneau .voeu-confier:hover {
     background: #ffdca6;
   }
-  .voeu-panneau .voeu-fermer:hover {
+  .voeu-panneau :is(.voeu-fermer, .voeu-ailleurs):hover {
     color: var(--voeu-encre);
   }
   .voeu-panneau :is(.voeu-avant, .voeu-autre):hover {

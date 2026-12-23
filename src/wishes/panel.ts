@@ -82,6 +82,7 @@ export class WishPanel {
   });
   private room = make('p', { class: 'voeu-reste', 'aria-hidden': 'true' });
   private trouble = make('p', { class: 'voeu-souci', id: 'voeu-souci', role: 'alert' });
+  private peek = make('button', { class: 'voeu-ailleurs', type: 'button' }, 'Lire ceux des autres');
   private go = make('button', { class: 'voeu-confier', type: 'submit' }, GO);
   private shut = make('button', { class: 'voeu-fermer', type: 'button', 'aria-label': 'Fermer' });
   private before = make('button', { class: 'voeu-avant', type: 'button', 'aria-label': 'Le vœu précédent' });
@@ -92,7 +93,7 @@ export class WishPanel {
     ecrire: make('form', { class: 'voeu-ecrire', novalidate: '' }, [
       make('h2', { class: 'voeu-titre' }, [make('label', { for: 'voeu-texte' }, 'Confiez un vœu au lac.')]),
       this.text,
-      make('div', { class: 'voeu-sous' }, [this.trouble, this.room]),
+      make('div', { class: 'voeu-sous' }, [this.trouble, this.peek, this.room]),
       make('div', { class: 'voeu-pied' }, [
         make('div', { class: 'voeu-signe' }, [make('label', { for: 'voeu-prenom' }, 'Signé'), this.name]),
         make('p', { class: 'voeu-note', id: 'voeu-note' }, 'Votre vœu sera visible par tous.'),
@@ -135,6 +136,7 @@ export class WishPanel {
       this.send();
     });
     this.shut.addEventListener('click', () => this.close());
+    this.peek.addEventListener('click', () => set('voeu', get('voeux')[0] ?? null));
     this.before.addEventListener('click', () => this.turn(-1));
     this.after.addEventListener('click', () => this.turn(1));
     // Sur un téléphone, un clic suit de près le doigt qui a touché un vœu, au même endroit : il ne doit pas tomber sur nos boutons.
@@ -219,6 +221,7 @@ export class WishPanel {
 
   /** Les boutons de lecture n'ont de sens que s'il y a d'autres vœux à lire. */
   private around() {
+    this.peek.hidden = !get('voeux').length;
     const id = get('voeu')?.id;
     this.others.hidden = !get('voeux').some((w) => w.id !== id);
   }
