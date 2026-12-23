@@ -112,6 +112,8 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     m.frustumCulled = false;
     this.scene.add(m);
     on('voeux', (wishes) => this.keep(wishes));
+    // Les places se choisissent au départ, tant que l'image ne bouge pas encore.
+    on('passage', (yes) => yes && !this.side && this.settle(this.stars));
     // Celui que le visiteur vient d'écrire part le premier, et brille plus que les autres.
     on('confie', (wish) => {
       const s = wish && this.stars.find((x) => x.wish.id === wish.id);
@@ -144,6 +146,10 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     const top = Math.atan((target + need * half - height) / far) - 0.03;
     const front = this.camera.aspect < 0.85 ? 5 : 11;
     for (const s of some) s.spot = null;
+    // Des tableaux de nombres, et rien d'autre : avec 150 vœux, un téléphone fait ce calcul des centaines de milliers de fois.
+    const [azs, els] = [new Float64Array(this.stars.length), new Float64Array(this.stars.length)];
+    let placed = 0;
+    for (const { spot } of this.stars) if (spot) [azs[placed], els[placed++]] = spot;
     for (const s of some) {
       const i = this.stars.indexOf(s);
       const [, b, c] = s.dice;
@@ -161,10 +167,17 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
           az = Math.sign(u) * lerp(Math.atan((0.98 * slim) / far) + 0.045, broad, Math.abs(u));
         }
         let free = 81;
-        for (const { spot } of this.stars) if (spot) free = Math.min(free, wrap(spot[0] - az) ** 2 + ((spot[1] - el) * 1.6) ** 2);
+        for (let j = 0; j < placed; j++) {
+          const da = wrap(azs[j]! - az);
+          const de = (els[j]! - el) * 1.6;
+          const d = da * da + de * de;
+          if (d < free) free = d;
+        }
         if (free > most) [turn, rise, most] = [az, el, free];
       }
       s.spot = [turn, rise];
+      azs[placed] = turn;
+      els[placed++] = rise;
       const az = facing + Math.PI + turn;
       s.home.set(Math.sin(az) * Math.cos(rise), Math.sin(rise), Math.cos(az) * Math.cos(rise)).multiplyScalar(VAULT).add(eye);
       const at = this.origin(s.wish.id);
@@ -198,7 +211,7 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
       if (this.over) this.canvas.style.cursor = '';
       this.over = null;
       if (side) {
-        this.settle(this.stars);
+        this.settle(this.stars.filter((s) => !s.spot));
         // Elles partent l'une après l'autre, les plus récentes d'abord.
         this.stars.forEach((s, i) => Object.assign(s, { up: calm ? 1 : 0, on: 0, wait: 0.05 + (1.9 * i) / Math.max(8, this.stars.length) }));
       }

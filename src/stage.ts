@@ -89,7 +89,7 @@ export class Stage {
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       remember('sapin-pannes', String(losses() + 1));
-      if (get('phase') === 'allume') remember('sapin-allume', 'oui');
+      if (get('phase') === 'allume') remember('sapin-allume', JSON.stringify([get('palette'), this.hang.hung]));
     });
     canvas.addEventListener('webglcontextrestored', () => location.reload());
     document.addEventListener('visibilitychange', () => {
@@ -299,8 +299,10 @@ export class Stage {
     this.last = performance.now();
     // Une minute sans panne : la puce tient, on oublie les précédentes.
     setTimeout(() => remember('sapin-pannes', ''), 60_000);
-    if (recall('sapin-allume')) {
+    const kept = recall('sapin-allume');
+    if (kept) {
       remember('sapin-allume', '');
+      this.recover(kept);
       this.story.resume();
       Object.assign(this.orbit, FRAMES.rest);
     } else if (this.calm.matches) set('phase', 'ouverture');
@@ -310,6 +312,18 @@ export class Stage {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  /** Le téléphone avait repris la puce : on rend au visiteur ses couleurs et ses boules. */
+  private recover(kept: string) {
+    try {
+      const [palette, balls] = JSON.parse(kept) as [number, Gift['balls']];
+      set('palette', palette);
+      this.hang.restore(balls);
+      set('boules', this.hang.mine.size);
+    } catch {
+      // Mémoire abîmée : le sapin de tout le monde fera l'affaire.
+    }
   }
 
   step(now: number) {
@@ -463,6 +477,8 @@ export class Stage {
         story.touch();
         // Un geste pendant l'arrivée : on ne le fait pas attendre.
         if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
+        // Le sapin s'allumait seul : ce geste-là est celui du visiteur.
+        if (get('phase') === 'appel') return story.press();
         const on = this.touch(x, y);
         if (!story.ready || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
         const go = () => {
@@ -477,6 +493,7 @@ export class Stage {
       release: (tap, x, y) => {
         clearTimeout(this.late);
         story.release();
+        if (get('passage')) return;
         if (!tap && get('outil') === 'decorer' && this.canvas.matches(':focus-visible')) return this.give(this.hang.near(this.camera));
         // Au clavier, on n'a rien pour viser : c'est le vœu le plus proche qui s'ouvre.
         const reach = tap ? undefined : Infinity;

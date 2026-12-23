@@ -107,7 +107,8 @@ export class Hang {
     const c = pipe.composite.uniforms;
     const shared = { ...own, q0: c.q0!, E: c.E!, uGlow: c.uGlow!, uNight: c.uNight!, uOut: c.uOut!, uTint: c.uTint! };
     const over = { side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
-    const head = /* glsl */ `uniform sampler2D uDepth; uniform vec4 uB,uC; uniform vec3 uShow,uWhen; uniform mat4 uVP; uniform float uPx;\n`;
+    // highp : sinon, un téléphone lit la profondeur à 50 centimètres près.
+    const head = /* glsl */ `uniform highp sampler2D uDepth; uniform vec4 uB,uC; uniform vec3 uShow,uWhen; uniform mat4 uVP; uniform float uPx;\n`;
 
     const ball = material({
       uniforms: shared,
@@ -170,7 +171,7 @@ void main(){ q=aQ; vIce=1.; gl_Position=vec4(2.,2.,2.,1.); vC=vec4(0.); vZ=0.; v
   }
   vec3 E=uEye-P; float d=length(E),rp=max(size,uPx*d*.75); a*=size*size/(rp*rp); vec3 V=E/d,X=normalize(cross(vec3(0,1,0),V)),Y=cross(V,X); vC=vec4(col,a);
   gl_Position=uVP*vec4(P+(X*aQ.x+Y*aQ.y)*rp,1.); vZ=gl_Position.z/gl_Position.w*.5+.5; }`,
-      fragment: /* glsl */ `in vec2 q; flat in vec4 vC; flat in float vZ; uniform sampler2D uDepth; uniform vec2 uOut;
+      fragment: /* glsl */ `in vec2 q; flat in vec4 vC; flat in float vZ; uniform highp sampler2D uDepth; uniform vec2 uOut;
 void main(){ float a=vC.a*smoothstep(1.,.2,dot(q,q)); if(a<.004||textureLod(uDepth,gl_FragCoord.xy/uOut,0.).r<vZ) discard; oS=vec4(vC.rgb*a,a*.7); }`,
     });
     this.dust = new T.Mesh(bits, dust);
@@ -503,6 +504,7 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
       }
     this.ring.visible = this.dust.visible = true;
     if (blank) {
+      u.uB.value.set(0, 0, 0, 0);
       u.uWhen.value.set(-1, -1, 1);
       r.render(this.scene, this.none);
     }

@@ -37,7 +37,7 @@ export class Story {
   /** Changement de couleurs : la lumière redescend sous la glace, on rhabille le sapin dans le noir, elle remonte. */
   private dip: { t: number; from: number; swap: (() => void) | null } | null = null;
   /** La traversée : la lumière passe d'un sapin à l'autre à travers la glace, et le monde fait un demi-tour. */
-  private trip: { t: number; back: boolean; calm: boolean } | null = null;
+  private trip: { t: number; back: boolean; calm: boolean; from: number } | null = null;
   private held = false;
   private t = 0;
   private idle = 0;
@@ -96,7 +96,7 @@ export class Story {
     if (this.trip || get('phase') !== 'allume') return;
     this.dip?.swap?.();
     this.dip = null;
-    this.trip = { t: 0, back: this.side === 1, calm };
+    this.trip = { t: 0, back: this.side === 1, calm, from: Math.min(this.front, TOP + 0.1) };
     this.turn = 0;
     set('seul', false);
     set('passage', true);
@@ -107,12 +107,13 @@ export class Story {
     const trip = this.trip!;
     const { back, calm } = trip;
     const t = (trip.t += dt);
-    if (calm) return this.fade(t, back);
+    if (calm) return this.fade(t, back, dt);
     const k = clamp((t - (back ? 0.1 : 0.5)) / 3.8);
     this.turn = k * k * k * (k * (k * 6 - 15) + 10);
     this.open = ease(clamp((Math.min(this.turn, 1 - this.turn) - 0.07) / 0.37));
     if (this.turn >= 0.5) this.side = back ? 0 : 1;
     let done = k >= 1;
+    const left = this.flash * Math.exp(-dt * 3.5);
     this.spark = this.flash = 0;
     if (this.side) {
       // Le sapin vert est allumé ; sous la glace, l'autre dort dans la neige.
@@ -122,9 +123,9 @@ export class Story {
     } else if (!back) {
       // La lumière quitte le sapin enneigé et descend dans son reflet.
       const down = clamp(t / 1.05);
-      this.front = down < 1 ? lerp(TOP + 0.1, -0.2, down ** 1.7) : -1;
+      this.front = down < 1 ? lerp(trip.from, -0.2, down ** 1.7) : -1;
       this.spark = down < 1 ? 0.5 * (1 - down) : 0;
-      this.depth = 9;
+      this.depth = Math.min(9, this.depth + dt * 3.5);
     } else {
       // De retour : elle remonte dans la neige, comme la première fois.
       const up = clamp((t - 2.5) / 1.9);
@@ -134,21 +135,25 @@ export class Story {
       this.depth = 9;
       done = up >= 1;
     }
+    this.flash = Math.max(this.flash, left > 0.01 ? left : 0);
     // Les flocons tombent, s'arrêtent dans l'épaisseur de la glace ; de l'autre côté, la poussière d'or monte.
     this.snow = (this.side ? -0.55 : 1) * Math.abs(Math.cos(Math.PI * this.turn));
     if (done) this.arrive();
   }
 
   /** La même traversée pour qui ne supporte pas les mouvements : la page s'éteint, puis se rallume de l'autre côté. */
-  private fade(t: number, back: boolean) {
+  private fade(t: number, back: boolean, dt: number) {
     this.veil = t < 0.75 ? ease(clamp(t / 0.6)) : 1 - ease(clamp((t - 0.75) / 0.9));
-    this.spark = this.flash = 0;
+    this.spark = 0;
+    this.flash *= t < 0.7 ? Math.exp(-dt * 3.5) : 0;
     if (t < 0.7) return;
     this.turn = 1;
     this.side = back ? 0 : 1;
     this.front = 9;
     this.depth = back ? 9 : -0.25;
-    if (t > 1.7) this.arrive();
+    if (t <= 1.7) return;
+    this.arrive();
+    this.t = 9; // l'éclat de l'arrivée est déjà passé : rien ne clignote
   }
 
   /** On est passé. */
@@ -191,7 +196,8 @@ export class Story {
       this.spark = 0.8 * clamp(k * 6) * (1 - k * k);
     }
     this.depth = this.side ? -0.25 : this.front;
-    this.flash = clamp(d.t * 5 - 4) * (d.swap ? 0 : 1);
+    const left = this.flash * Math.exp(-dt * 3.5);
+    this.flash = Math.max(d.swap ? 0 : clamp(d.t * 5 - 4), left > 0.01 ? left : 0);
     if (d.swap || d.t < 1) return;
     this.dip = null;
     this.front = 9;
@@ -292,7 +298,9 @@ export class Story {
       this.gold = this.grow > 0 ? 0.3 + 0.5 * Math.exp(-this.t * 0.7) : 0;
     }
     if (phase !== 'allume') this.dip = null;
-    if (phase !== 'allume' || this.dip || this.trip) this.since = 0;
+    if (phase !== 'allume') this.since = 0;
+    // On repart avant que l'onde dorée ait fini sa course : elle se dépêche, au lieu de disparaître.
+    else if ((this.dip || this.trip) && this.since) this.since += dt * 4;
     return before !== [this.front, this.depth, this.spark, this.flash].join();
   }
 }

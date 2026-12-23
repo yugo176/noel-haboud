@@ -90,6 +90,7 @@ export class Orbit {
   }
 
   zoomBy(k: number) {
+    if (this.dive) return; // la glace ne se traverse qu'en regardant droit devant
     this.wantZoom = Math.max(1, Math.min(3.4, this.wantZoom * k));
   }
 
