@@ -27,6 +27,8 @@ export interface State {
   montee: number;
   /** Vrai si le sapin s'est allumé tout seul, faute de geste : le premier geste rejouera la scène. */
   seul: boolean;
+  /** Vrai pendant que l'œil fait tout seul le tour du sapin qui vient de s'allumer : l'image reste nue. */
+  tour: boolean;
   /** Vrai quand on s'est approché du sapin : les mots s'effacent. */
   pres: boolean;
   /** Vrai quand on regarde depuis l'autre côté de la glace. La page le demande, la scène fait la bascule : `passage` est vrai tant qu'elle dure. */
@@ -59,6 +61,7 @@ const state: State = {
   hatif: false,
   montee: 0,
   seul: false,
+  tour: false,
   pres: false,
   dessous: false,
   passage: false,

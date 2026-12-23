@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
 import { cross, M, U } from './render/shared';
+import { LAP } from './audio/score';
 import { Flakes } from './scene/flakes';
 import { Lueurs } from './scene/lueurs';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
@@ -345,6 +346,7 @@ export class Stage {
     this.wave = (this.wave + dt / 3.4) % 1;
     const moving = this.orbit.update(dt, this.aspect);
     if (get('phase') === 'arrivee' && !this.orbit.gliding) set('phase', 'ouverture');
+    set('tour', this.orbit.touring);
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
     this.wishStars.update(dt, this.story.side, this.story.back);
@@ -449,6 +451,7 @@ export class Stage {
       const chosen = hang.waitingAt(px, py, camera, reach) ?? undefined;
       return this.give(chosen ? hang.near(camera) : this.onTree(px, py) ? hang.near(camera, px, py) : null, chosen);
     }
+    this.orbit.settle();
     hang.drop(taken, camera, pipe);
     set('seul', false);
     set('boules', hang.mine.size);
@@ -457,6 +460,7 @@ export class Stage {
   /** Accroche une boule de plus, si une place l'attend. chosen : celle que le doigt a choisie sous la glace. */
   private give(slot: number | null, chosen?: Parameters<Hang['hang']>[3]) {
     if (slot === null || get('passage')) return;
+    this.orbit.settle(); // on décore : le sapin ne se dérobe pas sous le doigt
     this.hang.hang(slot, this.camera, this.calm.matches, chosen);
     set('seul', false);
     set('boules', this.hang.mine.size);
@@ -533,10 +537,18 @@ export class Stage {
     });
     // Un vœu va descendre : si l'on était tout près du sapin, on recule pour le voir.
     on('confie', (wish) => wish && orbit.zoomBy(0));
-    on('phase', (phase) => {
+    // On lit un vœu : le sapin s'arrête de tourner.
+    on('voeu', (wish) => wish && orbit.settle());
+    on('phase', (phase, before) => {
       if (phase === 'silence') setTimeout(() => this.tune(), 600);
       // Une fois l'étoile allumée, on s'approche doucement.
       if (phase === 'allume') orbit.glide(FRAMES.rest, this.calm.matches ? 0 : 5);
+      // Il vient de s'allumer : on en fait le tour, puis la main est au visiteur.
+      if (phase !== 'allume') orbit.settle();
+      else if (before === 'montee' && !this.calm.matches) {
+        orbit.tour(LAP);
+        set('tour', true);
+      }
     });
   }
 }

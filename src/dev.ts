@@ -24,7 +24,7 @@ export function install(stage: Stage, sound: Sound) {
     stage.turnOver(side, open);
     stage.story.side = side;
     Object.assign(orbit, { zoom: 1, angle: -0.45, roll: 0, ...FRAMES.tree, ...o });
-    Object.assign(orbit, { wantZoom: orbit.zoom, path: null });
+    Object.assign(orbit, { wantZoom: orbit.zoom, path: null, lap: null, swell: 0 });
     pipe.lit.uFront.value = front;
     pipe.lit.uBelow.value.set(-9, depth);
     pipe.lit.uSpark.value = 0;

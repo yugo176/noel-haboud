@@ -24,7 +24,7 @@ export function words() {
   /** Ceux de la neige, celui de l'autre côté, ou aucun. */
   const place = () => {
     const early = get('phase') === 'chargement';
-    const side = early ? 'neige' : !rested || leaving || get('passage') ? '' : get('dessous') ? 'glace' : 'neige';
+    const side = early ? 'neige' : !rested || leaving || get('tour') || get('passage') ? '' : get('dessous') ? 'glace' : 'neige';
     if (body.dataset.mots === side) return;
     body.dataset.mots = side;
     // Le mot touché a disparu : celui qui le remplace prend la main à sa place.
@@ -72,6 +72,7 @@ export function words() {
   });
   on('dessous', place);
   on('passage', place);
+  on('tour', place);
   on('outil', (tool) => {
     decorate.setAttribute('aria-pressed', String(tool === 'decorer'));
     body.toggleAttribute('data-decor', tool === 'decorer');

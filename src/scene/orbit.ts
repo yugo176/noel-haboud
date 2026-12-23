@@ -20,14 +20,52 @@ export class Orbit {
   private last = '';
   /** Traversée de la glace : cadrages de départ et d'arrivée, sens du demi-tour. */
   private dive: { from: Frame; to: Frame; way: number } | null = null;
+  /** Tour d'honneur : part de la durée écoulée, part du tour accomplie, vitesse en radians par seconde. */
+  private lap: { t: number; time: number; done: number; speed: number } | null = null;
+  /** Pendant ce tour, l'œil monte un peu et se rapproche, puis revient : de 0 à 1. */
+  private swell = 0;
   private path: { from: Required<Frame>; to: Partial<Frame>; t: number; time: number } | null = null;
 
   constructor(readonly camera: T.PerspectiveCamera) {}
 
   push(dx: number, dy: number) {
     if (this.dive) return;
+    this.lap = null; // le sapin suit la main, tout de suite
     this.spin = dx;
     this.lift = dy;
+  }
+
+  /** Fait une fois le tour du sapin, et s'arrête exactement d'où l'on est parti. */
+  tour(time: number) {
+    this.lap = { t: 0, time, done: 0, speed: 0 };
+  }
+
+  /** Interrompt ce tour sans à-coup : l'élan retombe de lui-même. */
+  settle() {
+    if (!this.lap) return;
+    this.spin = -this.lap.speed / 60;
+    this.lap = null;
+  }
+
+  /** Vrai jusqu'aux derniers centimètres : l'œil glisse encore, mais on peut déjà parler. */
+  get touring() {
+    return !!this.lap && this.lap.t < 0.95;
+  }
+
+  private circle(dt: number) {
+    const p = this.lap;
+    if (!p) {
+      this.swell = this.swell < 1e-4 ? 0 : this.swell * Math.exp(-dt * 2.4);
+      return;
+    }
+    p.t = Math.min(1, p.t + dt / p.time);
+    const done = lapped(p.t);
+    const step = (done - p.done) * Math.PI * 2;
+    this.angle += step; // dans le sens de l'arrivée
+    p.speed = dt > 0 ? step / dt : p.speed;
+    p.done = done;
+    this.swell = Math.sin(Math.PI * p.t) ** 2;
+    if (p.t >= 1) this.lap = null;
   }
 
   hold(active: boolean) {
@@ -43,15 +81,15 @@ export class Orbit {
 
   /** Prend la pose pour une photo. Renvoie de quoi revenir là où l'on était. */
   pose(frame: Frame): () => void {
-    const { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path } = this;
-    Object.assign(this, frame, { zoom: 1, wantZoom: 1, spin: 0, lift: 0, path: null });
-    return () => Object.assign(this, { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path });
+    const { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path, swell } = this;
+    Object.assign(this, frame, { zoom: 1, wantZoom: 1, spin: 0, lift: 0, path: null, swell: 0 });
+    return () => Object.assign(this, { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path, swell });
   }
 
   /** Se prépare à passer de l'autre côté : l'œil descendra au ras de la glace, puis la traversera en faisant un demi-tour. */
   embark(to: Frame, way: number) {
     const { target, tall, wide, height } = this;
-    this.path = null;
+    this.path = this.lap = null;
     this.spin = this.lift = 0;
     this.wantZoom = 1;
     this.dive = { from: { target, tall, wide, height }, to, way };
@@ -97,6 +135,7 @@ export class Orbit {
   /** Avance d'une image. Renvoie vrai tant que la caméra bouge. */
   update(dt: number, aspect: number): boolean {
     this.follow(dt);
+    this.circle(dt);
     // Le visiteur prend la main : on lui laisse ce qu'il touche.
     if (this.lift && this.path) delete this.path.to.height;
     if (this.spin && this.path) delete this.path.to.angle;
@@ -126,8 +165,8 @@ export class Orbit {
     const half = Math.tan((this.fov * Math.PI) / 360);
     const need = Math.max(this.tall / half, this.wide / (half * aspect));
     const far = Math.min(need, 11.4);
-    const d = far / this.zoom;
-    const aim = this.target + (1.35 - this.target) * (1 - 1 / this.zoom);
+    const d = (far / this.zoom) * (1 - 0.045 * this.swell);
+    const aim = this.target + (1.35 - this.target) * (1 - 1 / this.zoom) + 0.07 * this.swell; // l'étoile garde de l'air au-dessus d'elle
     const c = this.camera;
     c.fov = (Math.atan((half * need) / far) * 360) / Math.PI;
     c.aspect = aspect;
@@ -139,11 +178,21 @@ export class Orbit {
       c.projectionMatrix.elements[0]! *= -1;
       c.projectionMatrixInverse.elements[0]! *= -1;
     }
-    c.position.set(Math.sin(this.angle) * d, this.height, Math.cos(this.angle) * d);
+    c.position.set(Math.sin(this.angle) * d, this.height + 0.3 * this.swell, Math.cos(this.angle) * d);
     c.lookAt(0, aim, 0);
     if (this.roll) c.rotateZ(this.roll);
     c.updateMatrixWorld();
   }
+}
+
+/** Allure du tour : on s'élance sur un quart du temps, on file, et l'on freine sur le dernier tiers. t et résultat de 0 à 1. */
+function lapped(t: number) {
+  const [up, down] = [0.25, 0.35];
+  const ramp = (x: number) => x ** 3 - x ** 4 / 2;
+  const whole = 1 - (up + down) / 2;
+  if (t < up) return (up * ramp(t / up)) / whole;
+  if (t > 1 - down) return 1 - (down * ramp((1 - t) / down)) / whole;
+  return (t - up / 2) / whole;
 }
 
 /** Cadrages de la page : hauteur visée, puis demi-hauteur et demi-largeur à montrer, en mètres. */

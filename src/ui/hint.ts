@@ -2,6 +2,7 @@ import { get, on } from '../state';
 
 const FULL = 160; // boules que le lac peut prêter
 const LATER = 5800; // millisecondes après l'étoile : les mots arrivent d'abord, la phrase ensuite
+const AFTER = 3000; // et après le tour du sapin, qui les a fait attendre
 const finger = matchMedia('(pointer: coarse)');
 
 /** Secondes pendant lesquelles on montre encore les phrases de passage. À zéro, le visiteur sait : on ne le lui redit pas. */
@@ -27,7 +28,7 @@ function line(settled: boolean): Line {
     const gift = from === null ? '' : `${from || 'Quelqu’un'} a décoré ce sapin pour vous.\n`;
     return [gift + (touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.')];
   }
-  if (phase !== 'allume' || get('passage')) return [''];
+  if (phase !== 'allume' || get('passage') || get('tour')) return [''];
   const wishes = get('voeux').length > 0;
   if (get('dessous')) return left.dessous ? [wishes ? 'D’ici, les vœux sont des étoiles.' : 'De ce côté, il n’a jamais neigé.', 'dessous'] : [''];
   if (get('seul')) return [touch ? 'Posez le doigt sur la glace\npour l’allumer vous-\u2060même.' : 'Appuyez sur la glace\npour l’allumer vous-\u2060même.'];
@@ -82,17 +83,19 @@ export function hint(say: HTMLElement) {
     }, 1000);
   };
 
-  on('phase', (phase) => {
+  const wait = (time: number) => {
     clearTimeout(later);
     settled = false;
-    if (phase === 'allume') {
+    if (get('phase') === 'allume') {
       later = window.setTimeout(() => {
         settled = true;
         refresh();
-      }, LATER);
+      }, time);
     }
     refresh();
-  });
+  };
+  on('phase', () => wait(LATER));
+  on('tour', () => wait(AFTER));
   on('geste', (now, before) => {
     if (now >= 1 !== before >= 1) refresh();
   });
