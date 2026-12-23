@@ -28,6 +28,8 @@ export class Story {
   gold = 0;
   /** Temps de la montée tel qu'on l'entend, ou rien si la musique se tait. */
   clock: () => number | null = () => null;
+  /** Changement de couleurs : la lumière redescend sous la glace, on rhabille le sapin dans le noir, elle remonte. */
+  private dip: { t: number; from: number; swap: (() => void) | null } | null = null;
   private held = false;
   private t = 0;
   private idle = 0;
@@ -74,6 +76,40 @@ export class Story {
     this.snow = 1;
     set('montee', 1);
     set('phase', 'allume');
+  }
+
+  /** Change les couleurs du sapin. Il est allumé : la lumière va les chercher sous la glace. */
+  change(swap: () => void) {
+    if (get('phase') !== 'allume' || get('dessous') || get('passage')) return swap();
+    if (this.dip?.swap) this.dip.swap = swap;
+    else this.dip = { t: 0, from: Math.min(this.front, TOP + 0.1), swap };
+  }
+
+  /** Avance le changement de couleurs. Renvoie faux quand il est fini. */
+  private recolor(dt: number) {
+    const d = this.dip!;
+    this.gold = Math.max(0, this.gold - dt * 2);
+    if (d.swap) {
+      d.t += dt / (0.25 + (0.45 * d.from) / TOP);
+      this.front = lerp(d.from, -0.2, clamp(d.t) ** 1.7);
+      this.spark = 0.5 * (1 - clamp(d.t));
+      if (d.t >= 1) {
+        d.swap();
+        d.swap = null;
+        d.t = -0.4 / 1.7;
+      }
+    } else {
+      d.t += dt / 1.7;
+      const k = clamp(d.t);
+      this.front = -0.2 + (TOP + 0.35) * (0.5 * ease(k) + 0.5 * (1 - (1 - k) ** 2));
+      this.spark = 0.8 * clamp(k * 6) * (1 - k * k);
+    }
+    this.depth = this.front;
+    this.flash = clamp(d.t * 5 - 4) * (d.swap ? 0 : 1);
+    if (d.swap || d.t < 1) return;
+    this.dip = null;
+    this.front = this.depth = 9;
+    this.t = 0;
   }
 
   /** Rejoue l'histoire depuis le début. */
@@ -155,6 +191,8 @@ export class Story {
         this.front = this.depth = 9;
         this.begin('allume');
       }
+    } else if (phase === 'allume' && this.dip) {
+      this.recolor(dt);
     } else if (phase === 'allume') {
       this.snow = 1;
       this.spark = 0;
@@ -164,7 +202,8 @@ export class Story {
       // La fissure du visiteur reste sur le lac, comme une cicatrice d'or.
       this.gold = this.grow > 0 ? 0.3 + 0.5 * Math.exp(-this.t * 0.7) : 0;
     }
-    if (phase !== 'allume') this.since = 0;
+    if (phase !== 'allume') this.dip = null;
+    if (phase !== 'allume' || this.dip) this.since = 0;
     return before !== [this.front, this.depth, this.spark, this.flash].join();
   }
 }

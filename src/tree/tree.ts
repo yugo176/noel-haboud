@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { mesh, U } from '../render/shared';
+import { baubleMaterials, Baubles, capMaterial, socketGeometry } from './baubles';
 import { loadTree, type TreeFile } from './data';
-import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, capMaterial, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
+import { bulbGeometry, bulbMaterial, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
 import { lightVolume } from './lightVolume';
 import { fewNeedles, lightNeedles, needleGeometry, needleMaterials } from './needles';
 import { PALETTES } from './palettes';
@@ -23,6 +24,7 @@ export class Tree {
   /** Le sapin nu et enneigé, sans décorations : il sert de modèle à toute la forêt. */
   readonly bare = new T.Scene();
   readonly file: TreeFile;
+  readonly baubles: Baubles;
   readonly needles: T.Mesh;
   /** Aiguilles allégées, montrées pendant un mouvement : le vrai sapin, puis son reflet. */
   private readonly quick: [T.Mesh, T.Mesh];
@@ -50,8 +52,8 @@ export class Tree {
     const gWire = wireGeometry(file);
     const gSnow = snowGeometry(file);
     const gBulb = bulbGeometry(file.bulbs);
-    const gBall = baubleGeometry(file.baubles, PALETTES[0]!, file.bulbs);
-    const gCap = capGeometry(file.baubles, file.height);
+    const balls = (this.baubles = new Baubles([...file.baubles, ...file.hooks], file.baubles.length, file.bulbs, PALETTES[0]!));
+    const gilt = capMaterial();
     const gStar = starGeometry(file.height);
 
     this.needles = mesh(gNeedles, leaf.main, 3);
@@ -61,8 +63,9 @@ export class Tree {
     this.quick = [mesh(lightNeedles(gNeedles, count), leaf.main, 3), mesh(lightNeedles(gFew, Math.min(options.mirrorNeedles, count)), leaf.mirror, 3)];
     this.real.add(
       this.snow,
-      mesh(gBall, ball.main, 2),
-      mesh(gCap, capMaterial(), 2),
+      mesh(balls.real, ball.main, 2),
+      mesh(balls.caps, gilt, 2),
+      mesh(socketGeometry(file.height), gilt, 2),
       mesh(gStar, starMaterial(false, file.height + STAR_LIFT), 2),
       mesh(gBulb, bulbMaterial(false), 2),
       mesh(gTrunk, wood.trunk, 2),
@@ -72,7 +75,7 @@ export class Tree {
       mesh(gWire, wood.ribbon, 4),
     );
     this.mirror.add(
-      mesh(gBall, ball.mirror, 2),
+      mesh(balls.mirror, ball.mirror, 2),
       mesh(gStar, starMaterial(true, file.height + STAR_LIFT), 2),
       mesh(gBulb, bulbMaterial(true), 2),
       mesh(gTrunk, wood.trunkMirror, 2),

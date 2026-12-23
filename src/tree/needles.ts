@@ -103,7 +103,7 @@ void main(){
   vec3 H=normalize(uMoonL+V); float th=dot(T_,H); S+=uMoonC*sh*pow(max(0.,1.-th*th),40.)*.018*sky;
   vec4 L=warmAt(P); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3));
   vec3 galb=mix(leaf*vec3(1.2,1.52,.95),alb,.4*white); // le givre éteint le vert : la lumière chaude le traverse
-  vG=galb*uWarm*L.x*(.25+.75*nl)*uK*(.30+.70*see);
+  vG=galb*uWarm*toneAt(P)*L.x*(.25+.75*nl)*uK*(.30+.70*see);
   if(uMir<0.) vG*=vec3(1.75,1.45,1.3)*(.35+.65*smoothstep(.05,.45,see));
   vS=S; gl_Position=place(P);
 }`;

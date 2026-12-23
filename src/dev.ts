@@ -47,6 +47,21 @@ export function install(stage: Stage, sound: Sound) {
     pipe.glow(stage.camera);
     stage.show();
   };
+  /** Fait vivre la scène pendant quelques secondes de son temps à elle, même si l'onglet est caché. */
+  let clock = 0;
+  const run = async (seconds: number, each?: (t: number) => void) => {
+    const n = Math.round(seconds * 60);
+    const port = new MessageChannel();
+    for (let i = 0; i < n; i++) {
+      each?.(i / 60);
+      stage.step((clock += 1000 / 60));
+      if (i % 5 || i > n - 3) continue; // l'image finie doit rester lisible
+      await new Promise((done) => {
+        port.port1.onmessage = done;
+        port.port2.postMessage(0);
+      });
+    }
+  };
   Object.assign(window, {
     app: {
       T, FRAMES, LEVELS, stage, sound, get, set, grab,
@@ -104,6 +119,15 @@ export function install(stage: Stage, sound: Sound) {
         hide.forEach((x) => (x.visible = true));
         return +((t1 - t0) / n).toFixed(2);
       },
+      /** Sapin déjà allumé, à une taille fixe : la scène n'avance ensuite qu'avec run(). */
+      async lit(o: Look = {}, w = 1440, h = 810) {
+        look({ ...FRAMES.rest, ...o }, w, h);
+        stage.story.resume();
+        Object.assign(orbit, { ...FRAMES.rest, ...o, path: null });
+        Object.assign(stage, { last: (clock = performance.now()) });
+        await run(1);
+      },
+      run,
       /** Rejoue l'allumage image par image et enregistre quelques instants. */
       async film(name: string, at: number[], o: Look = {}, w = 1536, h = 864) {
         look({ ...FRAMES.opening, front: -1, ...o }, w, h);

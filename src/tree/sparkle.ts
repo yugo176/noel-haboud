@@ -16,6 +16,9 @@ export class Sparkle {
     uSize: { value: new T.Vector2() },
     uPx: { value: 0.002 },
     uTime: { value: 0 },
+    uMix: U.uMix,
+    uTones: U.uTones,
+    uTone: U.uTone,
     /** Hauteur éclairée dans le vrai sapin, profondeur éclairée dans le reflet, éclat du front. */
     uLit: { value: new T.Vector3(-1, 3.4, 0) },
   };
@@ -54,10 +57,10 @@ export class Sparkle {
         blendDst: T.OneMinusSrcColorFactor,
         uniforms: this.uniforms,
         vertexShader: /* glsl */ `precision highp float; precision highp sampler2D;
-in vec2 aQ; in vec4 aC,aR; uniform mat4 uCam; uniform vec3 uEye,uLit; uniform vec2 uSize; uniform float uPx,uTime; uniform sampler2D uDepth;
-out vec2 q; flat out vec2 vI; flat out float vMir;
+in vec2 aQ; in vec4 aC,aR; uniform mat4 uCam; uniform vec3 uEye,uLit,uTones[5],uTone; uniform float uMix; uniform vec2 uSize; uniform float uPx,uTime; uniform sampler2D uDepth;
+out vec2 q; flat out vec2 vI; flat out float vMir; flat out vec3 vT;
 ${SPIRAL}
-void main(){ q=aQ; vMir=aC.w; gl_Position=vec4(2.,2.,2.,1.); vI=vec2(0.);
+void main(){ q=aQ; vMir=aC.w; vT=uMix>0.?pow(uTones[(gl_InstanceID%${count})%5],vec3(.4545)):uTone; gl_Position=vec4(2.,2.,2.,1.); vI=vec2(0.);
   vec3 P=vec3(aC.x,aC.y*aC.w,aC.z); float d=length(uEye-P); vec3 V=(uEye-P)/d;
   // Le front de lumière grimpe en spirale ; chaque ampoule donne un éclat quand il la dépasse.
   float h=aC.y-twist(aC.xyz,uEye),edge=aC.w>0.?uLit.x:uLit.y,on=smoothstep(edge+.03,edge-.05,h); if(on<=0.) return;
@@ -70,10 +73,10 @@ void main(){ q=aQ; vMir=aC.w; gl_Position=vec4(2.,2.,2.,1.); vI=vec2(0.);
   vI=vec2(mix(.10,.62,breath*breath)+burst*1.3,glint*.95+burst)*on*see*(aC.w>0.?1.:mix(.62,.40,smoothstep(.5,3.,uLit.x)));
   float r=max(.085,uPx*d*7.); vec3 X=normalize(cross(vec3(0,1,0),V)),Y=aC.w>0.?cross(V,X):vec3(0.,1.7,0.);
   gl_Position=uCam*vec4(P+V*.03+(X*aQ.x+Y*aQ.y)*r,1.); }`,
-        fragmentShader: /* glsl */ `precision highp float; in vec2 q; flat in vec2 vI; flat in float vMir; out vec4 o;
+        fragmentShader: /* glsl */ `precision highp float; in vec2 q; flat in vec2 vI; flat in float vMir; flat in vec3 vT; out vec4 o;
 void main(){ float r2=dot(q,q); if(r2>1.) discard; float fall=1.-r2; fall*=fall;
   float halo=exp(-r2*22.)*.75+exp(-r2*5.)*.16; vec2 a=abs(q); float ray=(exp(-a.x*46.)*exp(-a.y*4.2)+exp(-a.y*46.)*exp(-a.x*4.2))*(vMir>0.?1.:.35);
-  vec3 c=vec3(1.,.74,.40)*halo*vI.x+(vec3(1.,.86,.62)*ray+vec3(1.,.90,.72)*exp(-r2*60.))*vI.y; o=vec4(min(c*fall,1.),1.); }`,
+  vec3 c=min(vec3(1.,.74,.40)*vT,1.2)*halo*vI.x+(vec3(1.,.86,.62)*ray+vec3(1.,.90,.72)*exp(-r2*60.))*mix(vec3(1.),min(vT,1.6),.6)*vI.y; o=vec4(min(c*fall,1.),1.); }`,
       }),
     );
     m.frustumCulled = false;

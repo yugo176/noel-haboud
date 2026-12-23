@@ -59,6 +59,12 @@ export const U = {
   uAmb: { value: new T.Color(0.085, 0.15, 0.31) },
   uWarm: { value: new T.Color(1, 0.55, 0.22) },
   uK: { value: 0.0056 },
+  /** Guirlande multicolore : 1 si elle l'est, couleur des ampoules tour à tour, puis leur mélange en chaque point. */
+  uMix: { value: 0 },
+  uTones: { value: Array.from({ length: 5 }, () => new T.Vector3(1, 1, 1)) },
+  uHue: { value: null as T.Data3DTexture | null },
+  /** Teinte de ce qui est peint par-dessus l'image finie : éclats, fissures, poussière. Comparée à l'or. */
+  uTone: { value: new T.Vector3(1, 1, 1) },
 };
 
 /** Les mêmes, vues depuis l'autre côté de la glace. */

@@ -13,6 +13,7 @@ const pass = (fragmentShader: string, uniforms: Record<string, T.IUniform>, vert
     depthWrite: false,
   });
 const tex = () => ({ value: null as T.Texture | null });
+const SPOTS = 6;
 
 /** Suite de Halton : des décalages bien répartis, sans motif visible. */
 export function halton(i: number, b: number): number {
@@ -26,20 +27,39 @@ export function halton(i: number, b: number): number {
   return v;
 }
 
+/** Éclat du reflet une fois le vrai sapin allumé. */
+const CALM = '.62';
+
+/** Du calcul à l'écran : la lumière forte s'arrondit, puis l'image prend la courbe de l'écran. */
+const DEVELOP = /* glsl */ `
+vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
+vec3 develop(vec3 c,vec2 u,float E){ vec2 v=u-.5; return pow(clamp(aces(c*E*(1.-.75*dot(v,v))),0.,1.),vec3(1./2.2)); }
+`;
+
+/**
+ * Pour ce qu'on dessine par-dessus l'image finie avec la même lumière que le reste : une boule qui vole, par exemple.
+ * S : lumière froide ; G : chaude ; U : venue du reflet. À utiliser quand le sapin est allumé.
+ */
+export const DEVELOPED = /* glsl */ `
+uniform sampler2D q0; uniform float E,uGlow; uniform vec2 uNight,uOut; uniform vec3 uTint;
+${DEVELOP}
+vec3 developed(vec3 S,vec3 G,vec3 U){ vec2 u=gl_FragCoord.xy/uOut; return develop(S*uNight.y+(G+U*${CALM})*uTint+texture(q0,u).rgb*uGlow,u,E); }
+`;
+
 /** Quelle lumière chaude est visible : le vrai sapin jusqu'à une hauteur, le reflet entre deux profondeurs. */
 const LIT = /* glsl */ `${SPIRAL}
-uniform vec3 uRay0,uRayX,uRayY,uCam; uniform float uFront,uSpark; uniform vec2 uBelow;
+uniform vec3 uRay0,uRayX,uRayY,uCam,uTint; uniform float uFront,uSpark; uniform vec2 uBelow;
 /** Point visé, dans le plan du tronc. */
 vec3 onAxis(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam-d*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
 vec3 lit(vec4 g,vec2 u){ float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); // part venue du reflet
   // Une fois le vrai sapin allumé, son reflet passe au second plan.
-  float calm=mix(1.,.62,smoothstep(.5,3.,uFront)); if(uFront>8.&&uBelow.y>8.) return g.rgb*mix(1.,calm,k); vec3 A=onAxis(u); float h=A.y,w=twist(A,uCam),m=dot(g.rgb,vec3(.3,.6,.1));
+  float calm=mix(1.,${CALM},smoothstep(.5,3.,uFront)); if(uFront>8.&&uBelow.y>8.) return g.rgb*uTint*mix(1.,calm,k); vec3 A=onAxis(u); float h=A.y,w=twist(A,uCam),m=dot(g.rgb,vec3(.3,.6,.1));
   // Là où la lumière est faible, dans la brume autour du sapin, le front se fond : on ne doit pas voir passer une ligne.
   float soft=mix(.42,.06,smoothstep(.02,.14,m)),n=.05*sin(u.x*61.)*sin(h*23.)-w,up=smoothstep(uFront+soft,uFront-soft,h+n);
   float x=(h+n-uFront+.05)*11.,edge=exp(-x*x)*uSpark*smoothstep(.02,.25,m); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+soft,uBelow.y-soft,-h+n);
   // Au-dessus de la glace, la lueur venue d'en dessous faiblit quand le reflet s'éteint.
   dn=mix(dn,clamp(uBelow.y*.7,0.,1.),smoothstep(-.03,.05,h));
-  return g.rgb*((1.-k)*(up+edge*1.4)+k*dn*calm); }
+  return g.rgb*uTint*((1.-k)*(up+edge*1.4)+k*dn*calm); }
 `;
 
 export interface View {
@@ -76,17 +96,23 @@ export class Pipeline {
     uFront: { value: 9 },
     uSpark: { value: 0 },
     uBelow: { value: new T.Vector2(-9, 9) },
+    /** Couleur des ampoules, comparée au blanc chaud d'origine. */
+    uTint: { value: new T.Vector3(1, 1, 1) },
   };
+
+  /** Endroits de l'image qui viennent de changer alors que rien d'autre ne bouge : on y oublie l'ancienne image. */
+  private spots: { x: number; y: number; r: number; keep: number; left: number }[] = [];
 
   private taa = pass(
     /* glsl */ `
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oG;
-uniform sampler2D a,b,dz,ha,hb; uniform vec2 J,uOut,s; uniform vec3 uPlane; uniform float uMove,uMaxW; uniform mat4 uRe;
+uniform sampler2D a,b,dz,ha,hb; uniform vec2 J,uOut,s; uniform vec3 uPlane; uniform vec4 uSpot[${SPOTS}]; uniform float uMove,uMaxW; uniform mat4 uRe;
 void main(){
   vec2 p=gl_FragCoord.xy; ivec2 hi=textureSize(a,0)-1;
   ivec2 k=clamp(ivec2(floor(p*s-J)),ivec2(0),hi); vec2 d=(vec2(k)+.5+J)/s-p; float w=exp(-2.29*dot(d,d))+2e-3;
   vec3 cS=clamp(texelFetch(a,k,0).rgb,0.,64.); vec4 cG=clamp(texelFetch(b,k,0),0.,14.);
-  if(uMove<.5){ vec4 hS=texture(ha,p/uOut),hG=texture(hb,p/uOut); float W=min(hS.a,uMaxW),n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n; return; }
+  if(uMove<.5){ vec4 hS=texture(ha,p/uOut),hG=texture(hb,p/uOut); float W=min(hS.a,uMaxW); for(int i=0;i<${SPOTS};i++) if(distance(p,uSpot[i].xy)<uSpot[i].z) W=min(W,uSpot[i].w);
+    float n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n; return; }
   float z=1.; vec3 m1=vec3(0),m2=vec3(0); vec4 g1=vec4(0),g2=vec4(0); 
   for(int i=0;i<5;i++){ ivec2 q=clamp(k+(i==0?ivec2(0):i==1?ivec2(1,0):i==2?ivec2(-1,0):i==3?ivec2(0,1):ivec2(0,-1)),ivec2(0),hi);
     z=min(z,texelFetch(dz,q,0).r); vec3 x=texelFetch(a,q,0).rgb; vec4 y=min(texelFetch(b,q,0),vec4(14.)); m1+=x; m2+=x*x; g1+=y; g2+=y*y; }
@@ -98,7 +124,7 @@ void main(){
   hS.rgb=clamp(hS.rgb,m1-1.35*sd,m1+1.35*sd); hG=clamp(hG,g1-1.35*sg,g1+1.35*sg);
   float n=W+w; oS=vec4((hS.rgb*W+cS*w)/n,n); oG=(hG*W+cG*w)/n;
 }`,
-    { a: tex(), b: tex(), dz: tex(), ha: tex(), hb: tex(), J: { value: new T.Vector2() }, uOut: { value: new T.Vector2() }, uPlane: { value: new T.Vector3() }, s: { value: new T.Vector2() }, uMove: { value: 0 }, uMaxW: { value: 9 }, uRe: { value: new T.Matrix4() } },
+    { a: tex(), b: tex(), dz: tex(), ha: tex(), hb: tex(), J: { value: new T.Vector2() }, uOut: { value: new T.Vector2() }, uPlane: { value: new T.Vector3() }, s: { value: new T.Vector2() }, uMove: { value: 0 }, uMaxW: { value: 9 }, uSpot: { value: Array.from({ length: SPOTS }, () => new T.Vector4()) }, uRe: { value: new T.Matrix4() } },
   );
 
   private bright = pass(
@@ -135,7 +161,7 @@ vec3 mist(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; float A=dot(d.xz,d.xz),B=do
   if(P.y<-1.5||P.y>2.4) return vec3(0.); float z=6./(120.-119.95*textureLod(dz,u,0.).r),free=smoothstep(1.1,2.4,z-sqrt(C)); if(free<=0.) return vec3(0.);
   vec2 q=P.xz*.34+vec2(t*.034,P.y*.55-t*.011); float n=.62*n2(q)+.38*n2(q*2.7+vec2(-t*.05,3.)); float h=P.y<0.?exp(-P.y*P.y*4.):exp(-P.y*P.y*.75);
   return vec3(.40,.66,1.20)*uMist*smoothstep(.34,.82,n)*h*free; }
-vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
+${DEVELOP}
 void main(){
   vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb+mist(u); vec3 g=lit(texture(b,u),u);
   // La nuit reste en retrait : la vraie lumière est sous la glace, puis dans le sapin.
@@ -143,7 +169,7 @@ void main(){
   // Au repos, quelques cristaux de neige s'allument et s'éteignent.
   if(uStill>.01&&s.b>.2){ vec2 c=gl_FragCoord.xy/max(2.,uOut.y/380.); float h=fract(sin(dot(floor(c),vec2(127.1,311.7)))*43758.5453);
     if(h>.994){ vec2 f=fract(c)*2.-1.; float k=fract(h*917.3); col+=vec3(.80,.92,1.2)*smoothstep(.2,.55,s.b)*pow(max(0.,sin(t*(.5+k)+k*97.)),26.)*max(0.,1.-dot(f,f))*uStill*1.5; } }
-  col*=E; vec2 v=u-.5; col*=1.-.75*dot(v,v); col=pow(clamp(aces(col),0.,1.),vec3(1./2.2));
+  col=develop(col,u,E);
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
     { a: tex(), b: tex(), q0: tex(), dz: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uMist: { value: 0.05 }, uNight: { value: new T.Vector2(0.78, 0.76) }, uOut: { value: new T.Vector2() }, ...this.lit },
@@ -273,6 +299,12 @@ void main(){
     t.uMove!.value = moving ? 1 : 0;
     // Juste après un mouvement, l'ancienne image compte peu : le détail revient vite.
     t.uMaxW!.value = moving ? 9 : this.samples === 0 ? 1.5 : 1e6;
+    if (moving) this.spots.length = 0;
+    (t.uSpot!.value as T.Vector4[]).forEach((v, i) => {
+      const s = this.spots[i];
+      v.set(s?.x ?? 0, s?.y ?? 0, s?.r ?? 0, s?.keep ?? 0);
+    });
+    this.spots = this.spots.filter((s) => --s.left > 0);
     const back = this.clean.clone().invert();
     t.uRe!.value.multiplyMatrices(this.prevVP, back);
     const k = new T.Vector4(0, 1, 0, 0).applyMatrix4(back.transpose());
@@ -301,6 +333,26 @@ void main(){
     this.slice = 0;
     this.resolve(false);
     return true;
+  }
+
+  /**
+   * Quelque chose a changé autour d'un point du monde, sans que la caméra bouge : seul cet endroit se redessine.
+   * keep : poids gardé à l'ancienne image pendant quelques passes. 1, elle disparaît vite ; 5, elle fond doucement.
+   */
+  refresh(at: T.Vector3, radius: number, keep: number, passes: number) {
+    const c = new T.Vector4(at.x, at.y, at.z, 1).applyMatrix4(this.clean);
+    if (c.w <= 0) return;
+    this.spots.push({ x: (c.x / c.w / 2 + 0.5) * this.now.width, y: (c.y / c.w / 2 + 0.5) * this.now.height, r: (radius / (U.uPx.value * c.w)) * (this.now.height / this.last.height) + 3, keep, left: passes });
+    this.spots.splice(0, this.spots.length - SPOTS);
+    this.samples = Math.min(this.samples, 16);
+    this.slice = 0; // la passe commencée montre encore l'ancienne scène
+  }
+
+  /** Toute la scène a changé de couleur : l'ancienne image fond sous la nouvelle. */
+  renew() {
+    this.spots = [{ x: 0, y: 0, r: 1e5, keep: 3, left: 11 }];
+    this.samples = Math.min(this.samples, 8);
+    this.slice = 0;
   }
 
   /** Abandonne une passe commencée : la caméra vient de bouger. */

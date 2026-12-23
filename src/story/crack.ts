@@ -2,7 +2,7 @@ import * as T from 'three';
 import { NOISE } from '../render/glsl';
 import { U } from '../render/shared';
 
-const GOLD = 'vec3(1.,.70,.32)';
+const GOLD = 'min(vec3(1.,.70,.32)*uTone,1.1)';
 
 /** Petit tirage au sort répétable. */
 const dice = (seed: number) => {
@@ -43,6 +43,7 @@ export class Crack {
   private uniforms = {
     uCam: { value: new T.Matrix4() },
     uEye: U.uEye,
+    uTone: U.uTone,
     uDepth: { value: null as T.Texture | null },
     uSize: { value: new T.Vector2() },
     /** Longueur parcourue, éclat, puis onde d'invitation. */
@@ -71,7 +72,7 @@ export class Crack {
       uniforms: this.uniforms,
     } as const;
     const hidden = 'if(textureLod(uDepth,gl_FragCoord.xy/uSize,0.).r<gl_FragCoord.z-2e-5) discard;';
-    const head = 'precision highp float; precision highp sampler2D; uniform sampler2D uDepth; uniform vec2 uSize; uniform float uGrow,uGold,uTime,uPx; uniform vec2 uRing; out vec4 o;\n';
+    const head = 'precision highp float; precision highp sampler2D; uniform sampler2D uDepth; uniform vec2 uSize; uniform float uGrow,uGold,uTime,uPx; uniform vec2 uRing; uniform vec3 uTone; out vec4 o;\n';
     const line = new T.RawShaderMaterial({
       ...common,
       vertexShader: `precision highp float; in vec3 aP; in vec3 aN; uniform mat4 uCam; uniform vec3 uEye; uniform float uPx; out vec2 q; out float vS; flat out float vK; out float vD;

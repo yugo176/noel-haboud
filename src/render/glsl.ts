@@ -46,12 +46,15 @@ uniform vec3 uJ3;              // décalage d'une demi-cellule, tiré à chaque 
 uniform highp sampler2D uSh;   // ombres de la lune
 uniform mat4 uM;
 uniform vec3 uMoonL,uMoonC,uAmb,uWarm;
-uniform float uK;
+uniform float uK,uMix;
+uniform highp sampler3D uHue;   // couleur des ampoules voisines, quand elles sont mélangées
 const vec3 BLO=vec3(-1.5,-.1,-1.5), BSZ=vec3(3.,3.2,3.);
 float moonVis(vec3 P,vec2 j){ vec4 h=uM*vec4(P,1.); vec3 c=h.xyz*.5+.5;
   if(c.x<0.||c.x>1.||c.y<0.||c.y>1.) return 1.; return textureLod(uSh,c.xy+j,0.).r+.0016<min(c.z,1.)?0.:1.; }
 /** Lumière des ampoules. En bas, l'arbre est plus large et les ampoules plus espacées : on compense. */
 vec4 warmAt(vec3 P){ vec4 l=textureLod(uL,(P-BLO)/BSZ+uJ3,0.); return l*mix(1.75,.92,smoothstep(.0,1.7,P.y))*mix(1.,.80,smoothstep(1.8,2.6,P.y)); }
+/** Couleur de cette lumière, comparée au blanc chaud. */
+vec3 toneAt(vec3 P){ return uMix>0.?textureLod(uHue,(P-BLO)/BSZ,0.).rgb*9.:vec3(1.); }
 `;
 
 export const FRAGMENT_HEAD = /* glsl */ `

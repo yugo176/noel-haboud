@@ -9,6 +9,9 @@ import { World } from './scene/world';
 import { get, on, set } from './state';
 import { Crack } from './story/crack';
 import { Story } from './story/story';
+import { Hang } from './tree/hang';
+import { PALETTES } from './tree/palettes';
+import { toneVolume } from './tree/tones';
 import { Sparkle } from './tree/sparkle';
 import { Tree } from './tree/tree';
 import { gestures } from './ui/pointer';
@@ -43,6 +46,7 @@ export class Stage {
   readonly crack = new Crack();
   readonly flakes = new Flakes(560);
   sparkle!: Sparkle;
+  hang!: Hang;
   tree!: Tree;
   world!: World;
   parts: T.Scene[][] = [];
@@ -63,6 +67,7 @@ export class Stage {
   private phone = matchMedia('(pointer: coarse)').matches;
   /** Dernière fois que quelqu'un a touché la page. */
   private touched = 0;
+  private palette = PALETTES[0]!;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -88,6 +93,7 @@ export class Stage {
     this.sparkle = new Sparkle(this.tree.file.bulbs);
     const big = Math.min(4096, this.renderer.capabilities.maxTextureSize);
     this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
+    this.hang = new Hang(this.tree.baubles, this.tree.file, PALETTES[0]!, this.world.pattern, this.pipe);
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
     // La première tranche contient tout ce qui a une profondeur : les flocons et la brume s'y mesurent.
     this.parts = [[this.tree.real, this.world.back], [this.world.under, this.tree.mirror, this.world.ice]];
@@ -103,6 +109,7 @@ export class Stage {
       else if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
     });
+    on('palette', (i) => this.story.change(() => this.dress(i)));
     this.listen();
   }
 
@@ -236,6 +243,7 @@ export class Stage {
     if (get('phase') === 'arrivee' && !this.orbit.gliding) set('phase', 'ouverture');
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
+    this.hang.update(dt, get('outil') === 'decorer' && get('phase') === 'allume', this.camera, this.pipe, moving);
     // Avant de dessiner : un changement de taille efface l'écran.
     this.choose(this.watch.tick(gap, moving, this.level));
     let fresh = false;
@@ -277,6 +285,7 @@ export class Stage {
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
+    this.hang.draw(renderer, camera, pipe, this.time);
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
   }
@@ -298,6 +307,54 @@ export class Stage {
     return r > 1.9 && r < 11.5 ? { x: p.x, z: p.z } : null;
   }
 
+  /** Habille le sapin d'une palette : ses boules, celles du visiteur, et la lumière des ampoules. */
+  private dress(i: number) {
+    const p = PALETTES[i] ?? PALETTES[0]!;
+    if (p === this.palette) return;
+    this.palette = p;
+    this.tree.baubles.dress(p);
+    this.hang.dress(p);
+    const warm = U.uWarm.value;
+    if (p.mixed) {
+      p.mixed.forEach(([r, g, b], k) => U.uTones.value[k]!.set(r / warm.r, g / warm.g, b / warm.b));
+      U.uHue.value ??= toneVolume(this.tree.file.bulbs, U.uTones.value);
+    }
+    U.uMix.value = p.mixed ? 1 : 0;
+    this.pipe.lit.uTint.value.set(...p.light);
+    U.uTone.value.set(...p.glow);
+    this.pipe.renew();
+  }
+
+  /** Le doigt a touché l'image sans glisser, et le sapin est allumé : une branche reçoit une boule, une boule du visiteur retourne au lac. */
+  private tap(x: number, y: number) {
+    if (get('phase') !== 'allume') return;
+    const { camera, hang, pipe } = this;
+    const b = this.canvas.getBoundingClientRect();
+    const px = ((x - b.left) / b.width) * 2 - 1;
+    const py = 1 - ((y - b.top) / b.height) * 2;
+    const reach = (this.phone ? 34 : 22) / b.height;
+    const taken = hang.mineAt(px, py, camera, reach);
+    if (taken !== null) hang.drop(taken, camera, pipe);
+    else {
+      const chosen = hang.waitingAt(px, py, camera, reach) ?? undefined;
+      const slot = chosen ? hang.near(camera) : this.onTree(px, py) ? hang.near(camera, px, py) : null;
+      if (slot === null) return;
+      hang.hang(slot, camera, this.calm.matches, chosen);
+    }
+    set('seul', false);
+    set('boules', hang.mine.size);
+  }
+
+  /** Le point visé est-il sur le sapin ? On le regarde dans le plan du tronc. */
+  private onTree(x: number, y: number) {
+    const e = this.camera.position;
+    const d = new T.Vector3(x, y, 0.5).unproject(this.camera).sub(e);
+    const far = Math.hypot(e.x, e.z);
+    const k = -(far * far) / Math.min(d.x * e.x + d.z * e.z, -1e-6);
+    const p = d.multiplyScalar(k).add(e);
+    return p.y > 0.12 && p.y < 2.8 && Math.hypot(p.x, p.z) < 1.02 * (1 - p.y / 2.8) + 0.1;
+  }
+
   private listen() {
     const { orbit, story } = this;
     for (const sign of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) addEventListener(sign, () => (this.touched = performance.now()), { passive: true });
@@ -312,7 +369,10 @@ export class Stage {
         this.crack.aim(p.x, p.z, Math.floor(performance.now()));
         story.press();
       },
-      release: () => story.release(),
+      release: (tap, x, y) => {
+        story.release();
+        if (tap) this.tap(x, y);
+      },
       cancel: () => story.release(true),
       turn: (dx, dy) => {
         story.touch();
