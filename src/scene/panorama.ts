@@ -111,14 +111,13 @@ function lisiere(r: T.WebGLRenderer, atlas: T.Texture, radius: number, trees: nu
     vertexShader: `in vec3 position; in vec4 aA,aB; out vec2 u; out vec2 q; flat out vec2 k;
 void main(){ q=position.xy; u=vec2((aB.x+.5+.49*position.x)/${VIEWS}.,position.y); k=aB.yz; gl_Position=vec4((aA.x+position.x*aA.z)*2.-1.,(aA.y+position.y*aA.w)*2.-1.,0.,1.); }`,
     fragmentShader: `precision highp float; in vec2 u; in vec2 q; flat in vec2 k; out vec4 o; uniform sampler2D t; uniform float uMist;
-void main(){ vec4 c=texture(t,u); vec3 e=c.rgb*(.24+.26*k.y); vec3 fog=vec3(.021,.038,.084);
+void main(){ vec4 c=texture(t,u); vec3 e=c.rgb*(.20+.22*k.y); vec3 fog=vec3(.021,.038,.084);
   float m=clamp(uMist*(.55+.55*k.x)+.45*exp(-q.y*4.5),0.,.97); e=mix(e,fog*c.a,m); float a=c.a*smoothstep(.02,.20,q.y); o=vec4(sqrt(max(e,0.)/max(c.a,1e-3))*a,a); }`,
   });
   r.setRenderTarget(target);
   r.setClearColor(0, 0);
   r.clear(true, false, false);
   r.render(quadMesh(g, mat), cam);
-  target.texture.anisotropy = 4;
   return { radius, height, texture: target.texture };
 }
 
@@ -126,8 +125,8 @@ export function forest(r: T.WebGLRenderer, tree: Tree, width: number): Layer[] {
   const auto = r.autoClear;
   r.autoClear = false;
   const atlas = portraits(r, tree);
-  const far = lisiere(r, atlas.texture, 27, 150, [4.2, 7.0], 0.80, 11, width);
-  const near = lisiere(r, atlas.texture, 16.5, 58, [2.4, 5.8], 0.50, 5, width);
+  const far = lisiere(r, atlas.texture, 27, 150, [4.2, 7.0], 0.86, 11, width);
+  const near = lisiere(r, atlas.texture, 16.5, 58, [2.4, 5.8], 0.60, 5, width);
   r.setRenderTarget(null);
   atlas.dispose();
   r.autoClear = auto;

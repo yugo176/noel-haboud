@@ -1,6 +1,6 @@
 import { get, set } from '../state';
 
-const TOP = 3.12; // hauteur de la pointe de l'étoile
+const TOP = 3.02; // hauteur de la pointe de l'étoile
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 

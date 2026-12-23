@@ -40,7 +40,7 @@ export function install(stage: Stage) {
     }
   };
   const end = () => {
-    pipe.glow();
+    pipe.glow(stage.camera);
     stage.show();
   };
   Object.assign(window, {
@@ -79,7 +79,7 @@ export function install(stage: Stage) {
         const run = (k: number) => {
           for (let i = 0; i < k; i++) {
             if (only === 'tout' || only === 'image') turn(1, moving, moving ? 0.004 : 0);
-            if (only === 'tout' || only === 'halo') pipe.glow();
+            if (only === 'tout' || only === 'halo') pipe.glow(stage.camera);
             if (only === 'tout' || only === 'fin') stage.show();
           }
           renderer.setRenderTarget(null);
@@ -100,7 +100,7 @@ export function install(stage: Stage) {
         stage.story.again();
         const p = { x: 0, z: 0 };
         const e = stage.camera.position;
-        const k = 2.8 / (e.y + 2.8);
+        const k = 2.75 / (e.y + 2.75);
         p.x = e.x * k;
         p.z = e.z * k;
         stage.crack.aim(p.x, p.z, 7);

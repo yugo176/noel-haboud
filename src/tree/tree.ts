@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { mesh, U } from '../render/shared';
 import { loadTree, type TreeFile } from './data';
-import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, goldMaterial, PALETTES, starGeometry, wireGeometry } from './decor';
+import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, capMaterial, PALETTES, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
 import { lightVolume } from './lightVolume';
-import { needleGeometry, needleMaterials } from './needles';
+import { lightNeedles, needleGeometry, needleMaterials } from './needles';
 import { snowGeometry, snowMaterials } from './snow';
 import { ribbonGeometry, trunkGeometry, woodMaterials } from './wood';
 
@@ -23,6 +23,9 @@ export class Tree {
   readonly bare = new T.Scene();
   readonly file: TreeFile;
   readonly needles: T.Mesh;
+  /** Aiguilles allégées, montrées pendant un mouvement : le vrai sapin, puis son reflet. */
+  private readonly quick: [T.Mesh, T.Mesh];
+  private readonly calm: [T.Mesh, T.Mesh];
   readonly snow: T.Mesh;
   private readonly leaf: ReturnType<typeof needleMaterials>;
 
@@ -47,29 +50,35 @@ export class Tree {
     const gSnow = snowGeometry(file);
     const gBulb = bulbGeometry(file.bulbs);
     const gBall = baubleGeometry(file.baubles, PALETTES[0]!, file.bulbs);
-    const gCap = capGeometry(file.baubles);
+    const gCap = capGeometry(file.baubles, file.height);
     const gStar = starGeometry(file.height);
 
     this.needles = mesh(gNeedles, leaf.main, 3);
     this.snow = mesh(gSnow, frost.main, 1);
+    const few = mesh(gFew, leaf.mirror, 3);
+    this.calm = [this.needles, few];
+    this.quick = [mesh(lightNeedles(gNeedles, count), leaf.main, 3), mesh(lightNeedles(gFew, Math.min(options.mirrorNeedles, count)), leaf.mirror, 3)];
     this.real.add(
       this.snow,
       mesh(gBall, ball.main, 2),
-      mesh(gCap, goldMaterial('cap', false), 2),
-      mesh(gStar, goldMaterial('star', false, file.height + 0.135), 2),
+      mesh(gCap, capMaterial(), 2),
+      mesh(gStar, starMaterial(false, file.height + STAR_LIFT), 2),
       mesh(gBulb, bulbMaterial(false), 2),
       mesh(gTrunk, wood.trunk, 2),
       this.needles,
+      this.quick[0],
       mesh(gRibbon, wood.ribbon, 4),
       mesh(gWire, wood.ribbon, 4),
     );
     this.mirror.add(
       mesh(gBall, ball.mirror, 2),
-      mesh(gStar, goldMaterial('star', true, file.height + 0.135), 2),
+      mesh(gStar, starMaterial(true, file.height + STAR_LIFT), 2),
       mesh(gBulb, bulbMaterial(true), 2),
       mesh(gTrunk, wood.trunkMirror, 2),
-      mesh(gFew, leaf.mirror, 3),
+      few,
+      this.quick[1],
     );
+    this.detail(1);
     this.shadow.add(mesh(gNeedles, leaf.depth), mesh(gSnow, frost.depth));
     this.bare.add(mesh(gSnow, frost.main), mesh(gTrunk, wood.trunk), mesh(gFew, leaf.thick));
   }
@@ -79,10 +88,15 @@ export class Tree {
    * À l'arrêt, elles reviennent toutes.
    */
   detail(part: number) {
-    const all = this.needles.geometry.index!.count;
-    this.needles.geometry.setDrawRange(0, Math.floor((all * part) / 6) * 6);
-    this.leaf.main.uniforms.uFat!.value = 1.15 / Math.pow(part, 0.7);
-    this.leaf.main.uniforms.uCull!.value = part < 1 ? -0.3 : -9;
+    const light = part < 1;
+    this.calm.forEach((m) => (m.visible = !light));
+    this.quick.forEach((m, i) => {
+      m.visible = light;
+      m.geometry.setDrawRange(0, Math.floor((m.geometry.index!.count * (i ? Math.min(1, part * 1.3) : part)) / 3) * 3);
+    });
+    this.leaf.main.uniforms.uFat!.value = light ? 1.5 / Math.pow(part, 0.7) : 1.15;
+    this.leaf.main.uniforms.uCull!.value = light ? -0.18 : -9;
+    this.leaf.mirror.uniforms.uFat!.value = light ? 3.6 / Math.pow(Math.min(1, part * 1.3), 0.7) : 3.1;
   }
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */

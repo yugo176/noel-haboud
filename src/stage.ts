@@ -12,7 +12,7 @@ import { Story } from './story/story';
 import { Tree } from './tree/tree';
 import { gestures } from './ui/pointer';
 
-const STAR = 2.8; // hauteur de l'étoile
+const STAR = 2.75; // hauteur de l'étoile
 
 /** La scène : elle dessine, écoute les gestes et suit l'histoire. */
 export class Stage {
@@ -91,7 +91,7 @@ export class Stage {
         this.orbit.update(0, this.aspect);
         this.aim();
         this.draw(true);
-        this.pipe.glow();
+        this.pipe.glow(this.camera);
         this.show();
       }
       this.renderer.setRenderTarget(null);
@@ -144,7 +144,7 @@ export class Stage {
       fresh &&= this.pipe.samples < 8 || this.pipe.samples % 8 === 0;
     }
     this.light();
-    if (fresh || relit) this.pipe.glow();
+    if (fresh || relit) this.pipe.glow(this.camera);
     this.show();
     if (this.watch.tick(gap, moving) && this.level > 0) {
       this.quality = LEVELS[--this.level]!;

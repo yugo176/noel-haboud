@@ -42,6 +42,16 @@ export function needleGeometry(tree: TreeFile, count: number): T.BufferGeometry 
   return g;
 }
 
+/** Les mêmes aiguilles en un seul triangle chacune : un quart de calculs en moins, invisible pendant un mouvement. */
+export function lightNeedles(full: T.BufferGeometry, count: number): T.BufferGeometry {
+  const idx = new Uint32Array(count * 3);
+  for (let i = 0; i < count; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2 + (i & 1)], i * 3);
+  const g = new T.BufferGeometry();
+  for (const name of ['aPos', 'aDir', 'aMix']) g.setAttribute(name, full.getAttribute(name));
+  g.setIndex(new T.BufferAttribute(idx, 1));
+  return g;
+}
+
 const SHAPE = /* glsl */ `
 in vec4 aPos; in vec3 aDir; in vec4 aMix;
 uniform vec3 uLo; uniform float uSize,uFat,uLong,uCull;
@@ -74,7 +84,7 @@ void main(){
   // Aiguilles plus sombres et brunes à l'intérieur, plus claires au bout des rameaux.
   vec3 alb=mix(vec3(.026,.060,.040),vec3(.066,.135,.074),rn*rn*.65+.35*along); alb=mix(vec3(.020,.026,.018),alb,smoothstep(.02,.22,see));
   float powder=uSnow*smoothstep(.35,.95,sky*1.15+.5*fract(rn*7.31+P.x*9.)-.25)*smoothstep(.0,.6,N_.y+.35)*.5;
-  float white=clamp(max(frost*.85,powder),0.,.9);
+  float white=clamp(max(frost*(.30+.62*fract(rn*5.7)),powder),0.,.88);
   alb=mix(alb,vec3(.60,.66,.74),white);
   float sh=moonVis(P+T_*.004,uJ2);
   float tl=dot(T_,uMoonL),sn=sqrt(max(0.,1.-tl*tl)); float m=max(0.,(dot(N,uMoonL)+.35)/1.35);

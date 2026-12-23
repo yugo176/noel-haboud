@@ -58,7 +58,7 @@ export const U = {
   uMoonC: { value: new T.Color(0.62, 0.86, 1.45) },
   uAmb: { value: new T.Color(0.085, 0.15, 0.31) },
   uWarm: { value: new T.Color(1, 0.55, 0.22) },
-  uK: { value: 0.0075 },
+  uK: { value: 0.0056 },
 };
 
 /** Les mêmes, vues depuis l'autre côté de la glace. */

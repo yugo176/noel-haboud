@@ -135,6 +135,8 @@ vec3 night(vec3 R){ // ce que la boule voit autour d'elle : ciel, lisière, glac
   vec3 c=mix(vec3(.030,.055,.12),vec3(.006,.012,.036),smoothstep(.02,.8,R.y)); c=mix(vec3(.007,.012,.024),c,smoothstep(-.08,.26,R.y+.10*n2(vec2(atan(R.z,R.x)*7.,1.))));
   return mix(vec3(.013,.022,.048),c,smoothstep(-.42,.02,R.y)); }
 float lamp(vec3 P,vec3 R,vec3 l,float sharp){ vec3 d=l-P; float q=dot(d,d); return pow(max(0.,dot(R,d/sqrt(q))),sharp)*min(1.,.012/q); }
+/** Vers le bas, la boule voit le sapin déjà allumé sous la glace. */
+float under(vec3 P,vec3 R){ if(R.y>-.02) return 0.; float t=max(-P.y/R.y,-dot(P.xz,R.xz)/max(dot(R.xz,R.xz),1e-4)); vec3 p=P+R*t; float r=1.05*clamp(1.+p.y/2.75,0.,1.); return smoothstep(r+.35,r*.3,length(p.xz)); }
 void main(){
   vec3 D=normalize(vP-uEye),oc=uEye-vB.xyz; float b=dot(oc,D),h=b*b-dot(oc,oc)+vB.w*vB.w; if(h<0.) discard;
   float t=-b-sqrt(h); vec3 P=uEye+D*t,N=(P-vB.xyz)/vB.w; vec4 cl=uVP*vec4(P.x,P.y*uMir,P.z,1.); gl_FragDepth=clamp(cl.z/cl.w*.5+.5,0.,1.);
@@ -146,22 +148,23 @@ void main(){
   float sharp=fin<.5?1.:fin<1.5?.12:.5;
   vec3 env=mix(night(R),vec3(.006,.013,.009),inside*.85);
   if(fin>.5&&fin<1.5) env=mix(vec3(.018,.030,.066),vec3(.006,.010,.012),inside*.8);
-  vec3 spec=mix(col,vec3(1.),.06+.80*F);
-  float ml=max(0.,dot(R,uMoonL)); vec3 S=env*spec*1.25+spec*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*(uAmb*(.5+.5*N.y)*.16+uMoonC*sh*max(0.,dot(N,uMoonL))*.10);
+  vec3 spec=mix(col,vec3(1.),.06+.80*F),cool=mix(col*vec3(1.75,.92,.85),vec3(1.),.05+.80*F);
+  float ml=max(0.,dot(R,uMoonL)); vec3 S=env*cool*1.7+cool*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*vec3(1.75,.92,.85)*(uAmb*(.5+.5*N.y)*.22+uMoonC*sh*max(0.,dot(N,uMoonL))*.12);
   vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,520.,sharp);
   float k=lamp(P,R,l0,e)+lamp(P,R,l1,e)+lamp(P,R,l2,e)+lamp(P,R,l3,e);
   vec3 q=R*7.+vB.xyz*31.; vec3 c=fract(q)-.5; float far=smoothstep(.16,.02,length(c))*step(.72,h1(floor(q)))*inside; // guirlandes plus lointaines
   vec3 G=col*uWarm*L.x*uK*(.10+.22*nl)+spec*vec3(1.,.74,.42)*(k*mix(.9,16.,sharp)+far*.55*sharp)+spec*vec3(1.,.55,.22)*L.x*uK*.10*(1.-.5*nv);
   float cap=uSnow*step(.35,fract(vB.x*91.7))*smoothstep(.80,.88,N.y+.16*(n3(P*55.)-.5)+.10*(n3(P*140.)-.5)+.05*fract(vB.z*57.)); // un peu de neige sur le dessus
   if(cap>0.){ vec3 a=vec3(.80,.85,.92); S=mix(S,a*(uAmb*.85+uMoonC*max(0.,dot(N,uMoonL))*sh*.8),cap); G=mix(G,vec3(.9,.8,.62)*uWarm*L.x*nl*uK*.6,cap); }
-  put(S,G);
+  if(uMir<0.) put(S,G);
+  else { vec3 w=R*9.; float d=smoothstep(.30,.02,length(fract(w)-.5))*step(.55,h1(floor(w))); put2(S,G,spec*vec3(1.,.60,.27)*under(P,R)*(.20+1.5*d*sharp)*(1.-cap)*exp(-P.y*.35)); }
 }`,
     });
   return { uSnow, main: mk(false), mirror: mk(true) };
 }
 
 /** Attaches dorées : un petit cylindre et son anneau, par boule. */
-export function capGeometry(list: [number, number, number, number][]): T.BufferGeometry {
+export function capGeometry(list: [number, number, number, number][], height: number): T.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const idx: number[] = [];
@@ -183,6 +186,7 @@ export function capGeometry(list: [number, number, number, number][]): T.BufferG
     ring(x, top, z, r * 0.22, r * 0.14, r * 0.17, r * 0.03);
     ring(x, top, z, 0.0012, r * 0.15, r * 0.42, 0.0012);
   }
+  ring(0, height, 0, 0.012, -0.06, 0.04, 0.007); // la douille qui porte l'étoile
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
@@ -192,49 +196,79 @@ export function capGeometry(list: [number, number, number, number][]): T.BufferG
 
 /* ---------- étoile ---------- */
 
-/** Étoile à cinq branches, taillée en facettes sur ses deux faces. */
+/** Hauteur du centre de l'étoile au-dessus de la pointe du sapin. */
+export const STAR_LIFT = 0.092;
+
+/** Étoile à cinq branches, comme une lanterne : dix pans de verre tenus par des arêtes dorées. */
 export function starGeometry(height: number): T.BufferGeometry {
   const pos: number[] = [];
-  const R = 0.150;
-  const r = 0.060;
-  const depth = 0.036;
-  const c = height + 0.135;
-  const p = (i: number): [number, number] => {
+  const line: number[] = [];
+  const R = 0.152;
+  const r = 0.066;
+  const depth = 0.044;
+  const c = height + STAR_LIFT;
+  const s36 = Math.sin(Math.PI / 5);
+  const rim = (R * r * s36) / Math.hypot(R - r * Math.cos(Math.PI / 5), r * s36);
+  // Distances en mètres au contour, à l'arête et au creux : elles servent à dessiner l'armature.
+  const push = (i: number, z: number) => {
+    if (i < 0) {
+      pos.push(0, c, z);
+      line.push(rim, 0, 0);
+      return;
+    }
     const a = (i * Math.PI) / 5 + Math.PI / 2;
     const k = i % 2 ? r : R;
-    return [Math.cos(a) * k, Math.sin(a) * k];
+    pos.push(Math.cos(a) * k, c + Math.sin(a) * k, 0);
+    line.push(0, i % 2 ? r * s36 : 0, i % 2 ? 0 : R * s36);
   };
-  const push = (x: number, y: number, z: number) => pos.push(x, c + y, z);
   for (let i = 0; i < 10; i++) {
-    const [x0, y0] = p(i);
-    const [x1, y1] = p(i + 1);
-    push(0, 0, depth); push(x0, y0, 0); push(x1, y1, 0);
-    push(0, 0, -depth); push(x1, y1, 0); push(x0, y0, 0);
+    push(-1, depth); push(i, 0); push(i + 1, 0);
+    push(-1, -depth); push(i + 1, 0); push(i, 0);
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aLine', new T.Float32BufferAttribute(line, 3));
   g.computeVertexNormals();
   return g;
 }
 
-export function goldMaterial(kind: 'star' | 'cap', mirror: boolean, starY = 0) {
-  const star = kind === 'star';
+export function starMaterial(mirror: boolean, starY: number) {
   return material({
     mirror,
     uniforms: { uStar: { value: starY } },
     params: { side: T.DoubleSide },
-    vertex: `in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN;
-${star ? 'vec3 turn(vec3 v){ vec2 e=normalize(uEye.xz+vec2(1e-4)); float c=e.y*.94-e.x*.342,s=e.x*.94+e.y*.342; return vec3(v.x*c+v.z*s,v.y,-v.x*s+v.z*c); }' : 'vec3 turn(vec3 v){ return v; }'}
-void main(){ vP=turn(position); vN=turn(normal); gl_Position=place(vP); }`,
+    // L'étoile se tourne vers celui qui la regarde, un peu de trois quarts.
+    vertex: /* glsl */ `in vec3 position; in vec3 normal; in vec3 aLine; out vec3 vP; out vec3 vN; out vec3 vL;
+vec3 turn(vec3 v){ vec2 e=normalize(uEye.xz+vec2(1e-4)); float c=e.y*.94-e.x*.342,s=e.x*.94+e.y*.342; return vec3(v.x*c+v.z*s,v.y,-v.x*s+v.z*c); }
+void main(){ vP=turn(position); vN=turn(normal); vL=aLine; gl_Position=place(vP); }`,
     fragment: /* glsl */ `
-in vec3 vP; in vec3 vN; uniform float uStar; ${NOISE}${LIGHT}
-void main(){ vec3 V=normalize(uEye-vP),N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 R=reflect(-V,N); const vec3 gold=vec3(.95,.62,.22);
-  vec3 env=mix(vec3(.020,.034,.075),vec3(.006,.012,.036),smoothstep(0.,.8,R.y)); float sh=moonVis(vP+N*.01,uJ2);
-  vec3 S=gold*(env*1.6+uMoonC*sh*(pow(max(0.,dot(R,uMoonL)),${star ? '14.' : '40.'})*.9+max(0.,dot(N,uMoonL))*.12));
-  vec4 L=warmAt(vP); vec3 G;
-  ${star
-    ? 'float f=max(0.,dot(N,normalize(V*.7+vec3(.45,.65,.1)))); vec2 k=vec2(length(vP.xz),vP.y-uStar); float core=exp(-dot(k,k)*120.); G=mix(vec3(1.,.50,.13),vec3(1.,.80,.46),f*f)*(.34+1.5*f*f*f+1.5*core);'
-    : 'float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); G=gold*uWarm*L.x*nl*uK*1.5;'}
-  put(S,G); }`,
+in vec3 vP; in vec3 vN; in vec3 vL; uniform float uStar; ${NOISE}${LIGHT}
+float bar(float d,float w){ return 1.-smoothstep(w*.75,w,d); }
+void main(){ vec3 V=normalize(uEye-vP),N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 R=reflect(-V,N); float sh=moonVis(vP+N*.01,uJ2);
+  float frame=max(bar(vL.x,.0062),max(bar(vL.y,.0032),bar(vL.z,.0022)));
+  vec2 k=vec2(length(vP.xz),vP.y-uStar); float d2=dot(k,k),side=.5+.5*dot(N,normalize(vec3(V.z,.55,-V.x)));
+  vec3 sky=mix(vec3(.040,.066,.135),vec3(.008,.015,.045),smoothstep(-.1,.8,R.y)); float moon=max(0.,dot(R,uMoonL)),fr=pow(1.-max(0.,dot(N,V)),4.);
+  // Éteinte : verre sombre où passe la lune, armature d'or pâle.
+  vec3 glass=vec3(.010,.013,.022)+sky*(.55+1.2*fr)*(.45+.9*side)+uMoonC*sh*pow(moon,18.)*.55;
+  vec3 metal=vec3(1.75,.72,.26)*(sky*(1.1+1.6*side)+uMoonC*sh*pow(moon,8.)*.35);
+  // Allumée : le verre s'éclaire du centre vers les pointes.
+  float core=exp(-d2*95.),far=exp(-d2*26.);
+  vec3 hot=mix(vec3(1.,.42,.09),vec3(1.,.80,.47),core)*(.30+.95*far+1.35*core)*(.62+.62*side);
+  vec3 warm=vec3(1.,.50,.14)*(.34+.5*core);
+  put(mix(glass,metal,frame),mix(hot,warm,frame)); }`,
+  });
+}
+
+/** Métal doré des attaches. */
+export function capMaterial() {
+  return material({
+    params: { side: T.DoubleSide },
+    vertex: 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(vP); }',
+    fragment: /* glsl */ `
+in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}
+void main(){ vec3 V=normalize(uEye-vP),N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 R=reflect(-V,N); float sh=moonVis(vP+N*.01,uJ2);
+  vec3 env=mix(vec3(.020,.034,.075),vec3(.006,.012,.036),smoothstep(0.,.8,R.y));
+  vec3 S=vec3(1.7,.60,.20)*(env*1.6+uMoonC*sh*(pow(max(0.,dot(R,uMoonL)),40.)*.9+max(0.,dot(N,uMoonL))*.12));
+  vec4 L=warmAt(vP); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); put(S,vec3(.95,.62,.22)*uWarm*L.x*nl*uK*1.9); }`,
   });
 }

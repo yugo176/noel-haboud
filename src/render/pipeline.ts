@@ -31,7 +31,9 @@ uniform vec3 uRay0,uRayX,uRayY,uCam; uniform float uFront,uSpark; uniform vec2 u
 float axisHeight(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam.y-d.y*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
 vec3 lit(vec4 g,vec2 u){ float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); float h=axisHeight(u);
   float n=.05*sin(u.x*61.)*sin(h*23.); float up=smoothstep(uFront+.05,uFront-.07,h+n);
-  float edge=exp(-pow((h+n-uFront+.05)*11.,2.))*uSpark; float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+.06,uBelow.y-.06,-h+n);
+  float edge=exp(-pow((h+n-uFront+.05)*11.,2.))*uSpark*smoothstep(.02,.25,dot(g.rgb,vec3(.3,.6,.1))); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+.06,uBelow.y-.06,-h+n);
+  // Au-dessus de la glace, la lueur venue d'en dessous faiblit quand le reflet s'éteint.
+  dn=mix(dn,clamp(uBelow.y*.7,0.,1.),smoothstep(-.03,.05,h));
   return g.rgb*((1.-k)*(up+edge*1.4)+k*dn); }
 `;
 
@@ -106,19 +108,26 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
     { a: tex() },
   );
 
+  /** Remonte le halo d'un étage, en l'ajoutant à celui du dessus. */
+  private rise = (() => {
+    const m = pass('out vec4 o; uniform sampler2D a; uniform vec2 uPix; uniform float k; void main(){ vec2 u=gl_FragCoord.xy*uPix,p=.75/vec2(textureSize(a,0)); o=vec4((texture(a,u+p).rgb+texture(a,u-p).rgb+texture(a,u+vec2(p.x,-p.y)).rgb+texture(a,u+vec2(-p.x,p.y)).rgb)*.25*k,1.); }', { a: tex(), uPix: { value: new T.Vector2() }, k: { value: 1 } });
+    Object.assign(m, { transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.ConstantAlphaFactor });
+    return m;
+  })();
+
   readonly composite = pass(
     /* glsl */ `
-out vec4 o; uniform sampler2D a,b,q0,q1,q2,q3,q4; uniform float t,E,uGlow; uniform vec2 uOut; ${LIT}
+out vec4 o; uniform sampler2D a,b,q0; uniform float t,E,uGlow; uniform vec2 uOut; ${LIT}
 vec3 aces(vec3 c){ return (c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); }
 void main(){
   vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb; vec3 g=lit(texture(b,u),u);
-  // Scintillement discret : chaque petite zone respire à son rythme.
-  vec2 c=gl_FragCoord.xy/26.; float ph=fract(sin(dot(floor(c),vec2(12.99,78.23)))*43758.5); g*=.93+.07*sin(t*1.7+ph*40.);
-  vec3 col=s*1.15+g; col+=(texture(q0,u).rgb*.05+texture(q1,u).rgb*.07+texture(q2,u).rgb*.09+texture(q3,u).rgb*.11+texture(q4,u).rgb*.12)*uGlow;
+  // Les ampoules respirent doucement, chacune à son rythme.
+  float ph=fract(sin(dot(floor(gl_FragCoord.xy/26.),vec2(12.99,78.23)))*43758.5); g*=1.+.14*sin(t*1.7+ph*40.)*smoothstep(1.,3.,g.r);
+  vec3 col=s*1.15+g; col+=texture(q0,u).rgb*uGlow;
   col*=E; vec2 v=u-.5; col*=1.-.75*dot(v,v); col=pow(clamp(aces(col),0.,1.),vec3(1./2.2));
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
-    { a: tex(), b: tex(), q0: tex(), q1: tex(), q2: tex(), q3: tex(), q4: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uOut: { value: new T.Vector2() }, ...this.lit },
+    { a: tex(), b: tex(), q0: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uOut: { value: new T.Vector2() }, ...this.lit },
   );
 
   constructor(private r: T.WebGLRenderer) {
@@ -261,12 +270,22 @@ void main(){
   }
 
   /** Halo des lumières : à refaire quand l'image ou l'allumage change. */
-  glow() {
+  glow(camera: T.PerspectiveCamera) {
+    this.rays(camera);
     this.bright.uniforms.b!.value = this.now.textures[1];
     this.draw(this.bright, this.blooms[0]!);
     for (let i = 1; i < this.blooms.length; i++) {
       this.down.uniforms.a!.value = this.blooms[i - 1]!.texture;
       this.draw(this.down, this.blooms[i]!);
+    }
+    // Poids de chaque étage dans l'image finale, du plus fin au plus large.
+    const w = [0.05, 0.07, 0.09, 0.11, 0.12];
+    for (let i = this.blooms.length - 1; i > 0; i--) {
+      this.rise.uniforms.a!.value = this.blooms[i]!.texture;
+      this.rise.uniforms.k!.value = i === this.blooms.length - 1 ? w[i]! : 1;
+      this.rise.uniforms.uPix!.value.set(1 / this.blooms[i - 1]!.width, 1 / this.blooms[i - 1]!.height);
+      this.rise.blendAlpha = w[i - 1]!;
+      this.draw(this.rise, this.blooms[i - 1]!);
     }
   }
 
@@ -275,7 +294,7 @@ void main(){
     const c = this.composite.uniforms;
     c.a!.value = this.now.textures[0];
     c.b!.value = this.now.textures[1];
-    this.blooms.forEach((b, i) => (c[`q${i}`]!.value = b.texture));
+    c.q0!.value = this.blooms[0]!.texture;
     c.t!.value = time;
     this.draw(this.composite, null);
   }

@@ -24,13 +24,13 @@ vec3 octD(vec2 e){ vec3 v=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y);
   if(v.y<0.) v.xz=(1.-abs(v.zx))*vec2(v.x<0.?-1.:1.,v.z<0.?-1.:1.); return normalize(v); }
 out float vIce;
 invariant gl_Position;
-/** Place un point du monde à l'écran. Sous la glace, l'image ondule et se floute avec la hauteur. */
+/** Place un point du monde à l'écran. Sous la glace, l'image ondule et s'étire vers le bas, de plus en plus avec la hauteur. */
 vec4 place(vec3 w){
   vIce=1.;
   if(uMir<0.){ float h=max(w.y,0.);
     // Plus on regarde la glace de biais, mieux elle réfléchit.
     vec3 d=vec3(uEye.x-w.x,-uEye.y+w.y,uEye.z-w.z); vIce=.04+.96*pow(1.-clamp(d.y/length(d),0.,1.),5.);
-    w.xz+=uJ2*5.*h; w.x+=.010*sin(w.y*23.)*h*.5; }
+    w.x+=.005*sin(w.y*23.)*h; w.xz+=uJ2*1.7*h; w.y*=1.+uJ2.y*abs(uJ2.y)*5400.; }
   return uVP*vec4(w.x,w.y*uMir,w.z,1.);
 }
 `;
@@ -44,7 +44,7 @@ uniform vec3 uMoonL,uMoonC,uAmb,uWarm;
 uniform float uK;
 const vec3 BLO=vec3(-1.5,-.1,-1.5), BSZ=vec3(3.,3.2,3.);
 float moonVis(vec3 P,vec2 j){ vec4 h=uM*vec4(P,1.); vec3 c=h.xyz*.5+.5;
-  if(c.x<0.||c.x>1.||c.y<0.||c.y>1.) return 1.; return textureLod(uSh,c.xy+j,0.).r+.0016<c.z?0.:1.; }
+  if(c.x<0.||c.x>1.||c.y<0.||c.y>1.) return 1.; return textureLod(uSh,c.xy+j,0.).r+.0016<min(c.z,1.)?0.:1.; }
 vec4 warmAt(vec3 P){ return textureLod(uL,(P-BLO)/BSZ+uJ3,0.); }
 `;
 

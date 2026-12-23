@@ -15,8 +15,8 @@ const OUT = new URL('../../public/models/', import.meta.url);
 export const P = {
   height: 2.66,
   budget: 118_000,
-  snowTris: 64_000,
-  snowDepth: 0.043,
+  snowTris: 84_000,
+  snowDepth: 0.050,
   seed: 1224,
 };
 for (const a of process.argv.slice(2)) {
@@ -93,13 +93,36 @@ for (let y = Y0, k = 0; y < Y1; k++) {
     slots.push({
       y: yy,
       az: turn + ((i + (rnd() - 0.5) * 0.42) * Math.PI * 2) / n,
-      reach: (0.98 * Math.pow(1 - tt, 0.98) + 0.075) * (i % 4 === 3 ? 0.72 : 1) * lerp(0.93, 1.06, rnd()),
-      pitch: (keys([[0, -9], [0.12, -4], [0.35, 3], [0.6, 13], [0.82, 27], [1, 54]], tt) + (rnd() - 0.5) * 9) * (Math.PI / 180),
+      reach: (0.98 * Math.pow(1 - tt, 0.98) + 0.085) * (i % 4 === 3 ? 0.72 : 1) * lerp(0.93, 1.06, rnd()),
+      pitch: (keys([[0, -9], [0.12, -4], [0.35, 3], [0.6, 12], [0.82, 22], [1, 36]], tt) + (rnd() - 0.5) * 9) * (Math.PI / 180),
       roll: (rnd() - 0.5) * 0.3,
     });
   }
   y += gap;
 }
+
+/** Garde seulement le bout d'une branche : la cime a de petits rameaux, avec des aiguilles de taille normale. */
+const tip = (u, want) => {
+  const cut = u.reach - want;
+  if (cut <= 0.03) return u;
+  const main = u.tubes[0].rings;
+  let i = main.findIndex((r) => r.p[0] > cut);
+  if (i < 1) i = i < 0 ? main.length - 1 : 1;
+  const a = main[i - 1], b = main[i];
+  const f = clamp((cut - a.p[0]) / (b.p[0] - a.p[0] || 1));
+  const o = [0, 1, 2].map((k) => lerp(a.p[k], b.p[k], f));
+  const near = (p) => p[0] > cut && Math.abs(p[2] - o[2]) < (p[0] - cut) * 1.3 + 0.035;
+  const move = (r) => ({ p: sub(r.p, o), r: r.r });
+  const end = sub(main[main.length - 1].p, o);
+  return {
+    pitch: Math.atan2(end[1], end[0]),
+    needles: u.needles.filter((n) => near(n.b)).map((n) => ({ b: sub(n.b, o), t: sub(n.t, o), s: n.s })),
+    tubes: [
+      { main: true, rings: [{ p: [0, 0, 0], r: lerp(a.r, b.r, f) }, ...main.slice(i).map(move)] },
+      ...u.tubes.slice(1).filter((t) => near(t.rings[0].p)).map((t) => ({ main: false, rings: t.rings.map(move) })),
+    ],
+  };
+};
 
 /* ---------- pose des branches ---------- */
 const needles = []; // base, direction, longueur, côté, branche
@@ -111,9 +134,10 @@ slots.forEach((slot, id) => {
     .map((u) => ({ u, s: slot.reach / u.reach }))
     .map((c) => ({ ...c, cost: Math.abs(Math.log(c.s / ideal)) + c.u.used * 0.16 + rnd() * 0.1 }))
     .sort((a, b) => a.cost - b.cost)[0];
-  const { u } = best;
-  u.used++;
-  const s = clamp(best.s, 0.36, 0.62);
+  best.u.used++;
+  const small = best.s < 0.42;
+  const s = small ? lerp(0.40, 0.47, rnd()) : Math.min(best.s, 0.62);
+  const u = small ? tip(best.u, slot.reach / s) : best.u;
   const mir = rnd() < 0.5 ? -1 : 1;
   const dp = slot.pitch - u.pitch;
   const cp = Math.cos(dp), sp = Math.sin(dp), cr = Math.cos(slot.roll), sr = Math.sin(slot.roll), ca = Math.cos(slot.az), sa = Math.sin(slot.az);
@@ -137,13 +161,13 @@ slots.forEach((slot, id) => {
 
 // Flèche : une pousse bien droite pour porter l'étoile.
 {
-  const y0 = P.height - 0.34, y1 = P.height;
+  const y0 = P.height - 0.34, y1 = P.height + 0.03;
   tubes.push({ main: true, branch: -1, rings: [0, 0.35, 0.7, 1].map((t) => ({ p: [0, lerp(y0, y1, t), 0], r: lerp(0.0065, 0.0028, t) })) });
-  for (let i = 0; i < 520; i++) {
+  for (let i = 0; i < 460; i++) {
     const t = Math.pow(rnd(), 0.8), a = i * 2.39996 + rnd() * 0.4;
-    const up = lerp(0.35, 1.1, t) + (rnd() - 0.5) * 0.3;
+    const up = lerp(0.25, 0.8, t) + (rnd() - 0.5) * 0.3;
     const d = unit([Math.cos(a), up, Math.sin(a)]);
-    needles.push({ b: [0, lerp(y0, y1, t), 0], d, l: lerp(0.042, 0.026, t) * lerp(0.85, 1.15, rnd()), side: unit(cross(d, [0, 1, 0.1])), branch: -1 });
+    needles.push({ b: [0, lerp(y0, y1, t), 0], d, l: lerp(0.036, 0.020, t) * lerp(0.85, 1.15, rnd()), side: unit(cross(d, [0, 1, 0.1])), branch: -1 });
   }
 }
 // Tronc : droit, un peu nerveux, sans jamais sortir de la couronne.
@@ -166,16 +190,17 @@ for (const t of tubes) for (let i = 1; i < t.rings.length; i++) {
 }
 
 /* ---------- neige ---------- */
-const snow = new Volume(LO, HI, 0.0125);
+const CELL = 0.0105;
+const snow = new Volume(LO, HI, CELL);
 {
-  const g = 0.0125, sky = [[0, 1, 0]];
+  const g = CELL, sky = [[0, 1, 0]];
   for (let i = 0; i < 6; i++) sky.push(unit([Math.cos(i * 1.047) * 0.55, 1, Math.sin(i * 1.047) * 0.55]));
   for (const br of branches) {
     let x0 = 9, x1 = -9, z0 = 9, z1 = -9;
     const pts = [];
     for (let i = br.first; i < br.first + br.count; i++) {
       const n = needles[i];
-      for (const f of [0.1, 0.45, 0.8]) {
+      for (const f of [0.08, 0.3, 0.52, 0.74]) {
         const p = [n.b[0] + n.d[0] * n.l * f, n.b[1] + n.d[1] * n.l * f, n.b[2] + n.d[2] * n.l * f];
         pts.push(p);
         x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]);
@@ -187,7 +212,7 @@ const snow = new Volume(LO, HI, 0.0125);
     for (const p of pts) { const o = Math.floor((p[0] - x0) / g) + nx * Math.floor((p[2] - z0) / g); const h = p[1] - br.y; W[o]++; Hh[o] += h; H2[o] += h * h; }
     const load = lerp(0.55, 1.15, rnd());
     const size = clamp(br.reach / 0.8);
-    const sig = lerp(0.015, 0.036, size) / g, rad = Math.ceil(sig * 2.6), ker = [];
+    const sig = lerp(0.011, 0.021, size) / g, rad = Math.ceil(sig * 2.6), ker = [];
     for (let i = -rad; i <= rad; i++) ker.push(Math.exp((-i * i) / (2 * sig * sig)));
     const ks = ker.reduce((a, b) => a + b, 0);
     const blur = (A) => {
@@ -197,20 +222,20 @@ const snow = new Volume(LO, HI, 0.0125);
       return C;
     };
     const w = blur(W), h1 = blur(Hh), h2 = blur(H2);
-    const ref = 1.15; // points par cellule d'une ramure bien fournie
+    const ref = 1.08; // points par cellule d'une ramure bien fournie
     for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
       const o = x + nx * z;
       const cov = w[o] / ref;
-      if (cov < 0.32) continue;
+      if (cov < 0.46) continue;
       const mean = h1[o] / w[o], dev = Math.sqrt(Math.max(0, h2[o] / w[o] - mean * mean));
-      const X = x0 + (x + 0.5) * g, Z = z0 + (z + 0.5) * g, top = br.y + mean + dev * 0.55;
+      const X = x0 + (x + 0.5) * g, Z = z0 + (z + 0.5) * g, top = br.y + mean + dev * 0.62;
       let open = 0;
       for (const d of sky) open += dens.pass(X, top, Z, d[0], d[1], d[2], 0.075, 1.6, 0.03) / sky.length;
       const clump = smooth(0.22, 0.62, 0.62 * noise(X * 7.5 + 3, br.y * 9, Z * 7.5) + 0.38 * noise(X * 17, br.y * 9 + 5, Z * 17));
-      const q = smooth(0.32, 0.95, cov);
-      const t = P.snowDepth * lerp(0.42, 1, size) * Math.sqrt(1 - (1 - q) * (1 - q)) * smooth(0.05, 0.6, open) * lerp(0.0, 1.15, clump) * load * lerp(0.62, 1.38, noise(X * 33, br.y * 20, Z * 33)) * (1 - 0.75 * smooth(P.height - 0.35, P.height - 0.05, top));
+      const q = smooth(0.46, 1.25, cov);
+      const t = P.snowDepth * lerp(0.42, 1, size) * Math.sqrt(1 - (1 - q) * (1 - q)) * smooth(0.05, 0.6, open) * lerp(0.0, 1.15, clump) * load * lerp(0.45, 1.5, 0.6 * noise(X * 30, br.y * 20, Z * 30) + 0.4 * noise(X * 71, br.y * 20 + 7, Z * 71)) * (1 - 0.4 * smooth(P.height - 0.25, P.height, top));
       if (t < 0.007) continue;
-      const bottom = top - 0.35 * t - 0.004, roof = top + t;
+      const bottom = top - 0.012, roof = top + t;
       for (let y = Math.floor((bottom - LO[1]) / g) - 1; y <= Math.ceil((roof - LO[1]) / g) + 1; y++) {
         const Y = LO[1] + (y + 0.5) * g;
         const v = clamp((Y - bottom) / g + 0.5) * clamp((roof - Y) / g + 0.5);
@@ -220,17 +245,33 @@ const snow = new Volume(LO, HI, 0.0125);
     }
   }
 }
-snow.blur(0.0105, 0.0085, 0.0105);
+snow.blur(0.0080, 0.0070, 0.0080);
 // Grain : une neige trop lisse ressemble à de la pâte.
 for (let k = 0; k < snow.n[2]; k++) for (let j = 0; j < snow.n[1]; j++) for (let i = 0; i < snow.n[0]; i++) {
   const o = i + snow.n[0] * (j + snow.n[1] * k);
   if (snow.d[o] < 0.05 || snow.d[o] > 0.97) continue;
-  snow.d[o] += (noise(i * 0.42, j * 0.42, k * 0.42) - 0.5) * 0.34 + (noise(i * 0.9 + 9, j * 0.9, k * 0.9) - 0.5) * 0.2;
+  snow.d[o] += (noise(i * 0.33, j * 0.33, k * 0.33) - 0.5) * 0.36 + (noise(i * 0.8 + 9, j * 0.8, k * 0.8) - 0.5) * 0.26;
 }
-snow.blur(0.0055, 0.0055, 0.0055);
+snow.blur(0.0045, 0.0045, 0.0045);
+const soft = new Volume(LO, HI, CELL);
+soft.d.set(snow.d);
+soft.blur(0.008, 0.008, 0.008);
+const wide = new Volume(LO, HI, CELL);
+wide.d.set(soft.d);
+wide.blur(0.014, 0.012, 0.014);
 log('volume de neige prêt');
 let sn = surface(snow, 0.4);
 log('neige brute', sn.idx.length / 3, 'triangles');
+// La neige repose sur les aiguilles : on ne dessine pas son dessous, ce sont elles qu'on doit voir.
+{
+  const idx = [];
+  for (let t = 0; t < sn.idx.length; t += 3) {
+    const p = [0, 1, 2].map((k) => (sn.pos[sn.idx[t] * 3 + k] + sn.pos[sn.idx[t + 1] * 3 + k] + sn.pos[sn.idx[t + 2] * 3 + k]) / 3);
+    if (gradient(wide, ...p, CELL * 1.5)[1] > -0.30) idx.push(sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]);
+  }
+  sn.idx = idx;
+  log('sans le dessous', idx.length / 3, 'triangles');
+}
 
 // La neige bloque aussi la lumière.
 const shade = new Volume(LO, HI, 0.03);
@@ -255,7 +296,7 @@ const open = (p, start) => {
 for (const n of needles) {
   const m = [n.b[0] + n.d[0] * n.l * 0.6, n.b[1] + n.d[1] * n.l * 0.6, n.b[2] + n.d[2] * n.l * 0.6];
   [n.sky, n.see] = open(m, 0.022);
-  n.frost = clamp(snow.at(m[0], m[1] - 0.004, m[2]) * 0.9 + snow.at(m[0], m[1] - 0.018, m[2]) * 0.5);
+  n.frost = clamp(Math.max(snow.at(m[0], m[1] - 0.004, m[2]) * 0.9 + snow.at(m[0], m[1] - 0.018, m[2]) * 0.5, smooth(0.02, 0.30, wide.at(m[0], m[1] - 0.006, m[2]))));
   n.key = Math.log(n.see + 0.004) + (rnd() - 0.5) * 1.6 + (snow.at(m[0], m[1], m[2]) > 0.75 ? -3 : 0);
 }
 log('lumière du ciel calculée');
@@ -275,7 +316,7 @@ await MeshoptEncoder.ready;
   const see = new Float32Array(n).fill(-1);
   const seen = (i) => { if (see[i] < 0) { const p = [sn.pos[i * 3], sn.pos[i * 3 + 1], sn.pos[i * 3 + 2]]; let s = 0; for (let k = 0; k < DIRS.length; k += 2) if (Math.abs(DIRS[k][1]) < 0.75) s = Math.max(s, shade.pass(p[0], p[1], p[2], ...DIRS[k], 0.045, 2.4, 0.04)); see[i] = s; } return see[i]; };
   const idx = [];
-  for (let t = 0; t < sn.idx.length; t += 3) { const [a, b, c] = [sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]]; if (size[f(a)] < 120) continue; if (Math.max(seen(a), seen(b), seen(c)) < 0.03) continue; idx.push(a, b, c); }
+  for (let t = 0; t < sn.idx.length; t += 3) { const [a, b, c] = [sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]]; if (size[f(a)] < 90) continue; if (Math.max(seen(a), seen(b), seen(c)) < 0.03) continue; idx.push(a, b, c); }
   log('neige visible', idx.length / 3, 'triangles');
   const [ni, err] = MeshoptSimplifier.simplify(new Uint32Array(idx), sn.pos, 3, Math.min(idx.length, P.snowTris * 3), 0.02);
   const [remap, count] = MeshoptEncoder.reorderMesh(ni, true, true);
@@ -284,14 +325,11 @@ await MeshoptEncoder.ready;
   sn = { pos, idx: ni };
   log('neige allégée', ni.length / 3, 'triangles', count, 'sommets, écart', err.toFixed(4));
 }
-const soft = new Volume(LO, HI, 0.0125);
-soft.d.set(snow.d);
-soft.blur(0.008, 0.008, 0.008);
 sn.nor = new Float32Array(sn.pos.length);
 sn.sky = new Float32Array(sn.pos.length / 3);
 for (let i = 0; i < sn.sky.length; i++) {
   const p = [sn.pos[i * 3], sn.pos[i * 3 + 1], sn.pos[i * 3 + 2]];
-  const nn = gradient(soft, ...p, 0.0125);
+  const nn = gradient(soft, ...p, CELL);
   sn.nor.set(nn, i * 3);
   let s = 0, w = 0;
   for (const d of DIRS) { const c = dot(d, nn); if (c < 0.05) continue; const k = c * (0.35 + 0.65 * clamp(d[1] + 0.25)); s += k * shade.pass(p[0] + nn[0] * 0.02, p[1] + nn[1] * 0.02, p[2] + nn[2] * 0.02, d[0], d[1], d[2], 0.03, 2.4, 0.032); w += k; }
@@ -333,7 +371,7 @@ const garland = (y0, y1, step, rise, depth, inner, phase) => {
   wires.push(pts);
   pts.forEach((p) => bulbs.push(p));
 };
-garland(0.24, P.height - 0.06, 0.105, [0.215, 0.125], 0.42, 1, 0.4);
+garland(0.22, P.height - 0.05, 0.095, [0.165, 0.12], 0.42, 1, 0.4);
 garland(0.34, P.height - 0.35, 0.145, [0.30, 0.2], 0.9, 0.62, 2.1);
 log('ampoules', bulbs.length);
 
