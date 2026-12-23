@@ -194,6 +194,7 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
     const calm = this.calm.matches;
     if (side !== this.side) {
       this.side = side;
+      if (this.over) this.canvas.style.cursor = '';
       this.over = null;
       if (side) {
         this.settle(this.stars);
