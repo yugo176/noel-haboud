@@ -5,6 +5,7 @@ import { WishPanel } from '../wishes/panel';
 
 const BREATH = 2800; // millisecondes laissées à l'étoile avant que les mots arrivent
 const LEAVE = 400; // et aux mots pour s'en aller, quand on change de côté
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!;
 
 /** Les trois mots posés sur la glace une fois le sapin allumé. Renvoie le panneau des vœux. */
@@ -22,7 +23,8 @@ export function words() {
 
   /** Ceux de la neige, celui de l'autre côté, ou aucun. */
   const place = () => {
-    const side = !rested || leaving || get('passage') ? '' : get('dessous') ? 'glace' : 'neige';
+    const early = get('phase') === 'chargement';
+    const side = early ? 'neige' : !rested || leaving || get('passage') ? '' : get('dessous') ? 'glace' : 'neige';
     if (body.dataset.mots === side) return;
     body.dataset.mots = side;
     // Le mot touché a disparu : celui qui le remplace prend la main à sa place.
@@ -48,6 +50,8 @@ export function words() {
     set('outil', get('outil') ? null : 'decorer');
   });
   wish.addEventListener('click', () => {
+    // Un mot doré se range quand on le touche à nouveau. Mais celui qui lit un vœu veut sans doute écrire le sien.
+    if (panel.writing) return panel.close();
     set('outil', null);
     panel.open(wish);
   });
@@ -57,6 +61,8 @@ export function words() {
   on('phase', (phase) => {
     clearTimeout(timer);
     rested = follow = false;
+    // Pendant le chargement, un premier tracé à blanc : le moment venu, la puce sait déjà dessiner les mots et l'image n'hésite pas.
+    for (const el of document.querySelectorAll<HTMLElement>('.mots, #sapin')) el.inert = phase === 'chargement';
     place();
     if (phase !== 'allume') return set('outil', null);
     timer = window.setTimeout(() => {
@@ -70,7 +76,15 @@ export function words() {
     decorate.setAttribute('aria-pressed', String(tool === 'decorer'));
     body.toggleAttribute('data-decor', tool === 'decorer');
   });
-  watchWishes(({ open }) => (wish.hidden = !open));
+  watchWishes(({ open }) => {
+    const there = body.dataset.mots === 'neige';
+    // Un silence du lac n'emporte pas un mot qu'on a sous les yeux : le panneau saura le dire.
+    if (wish.hidden === !open || (there && !open)) return;
+    const from = cross.offsetLeft;
+    wish.hidden = !open;
+    // S'il arrive après les autres, son voisin lui fait doucement de la place.
+    if (there && !calm.matches) cross.animate({ translate: [`${from - cross.offsetLeft}px`, '0px'] }, { duration: 1100, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+  });
   palettes(document.querySelector('#palettes')!);
   return panel;
 }

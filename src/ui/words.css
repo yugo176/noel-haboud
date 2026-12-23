@@ -6,10 +6,20 @@ body {
   --fil: 18px; /* celui des boules */
   --boule: calc(var(--corps) * 0.55 + 16px);
   --palettes: calc(var(--fil) + var(--boule) + 54px); /* hauteur de leur rangée */
-  --etage: 0px; /* ce qu'elles prennent sous la phrase, quand elles sont là */
+  --voix: 1; /* celle des mots */
+  --nuit: 0.68; /* celle qui s'étend sous eux */
 }
-[data-decor] {
-  --etage: var(--palettes);
+/* De près, on ne regarde que le sapin : les mots baissent la voix, sauf pour décorer, et la nuit monte sous eux pour couvrir la neige. */
+[data-pres] {
+  --nuit: 1;
+}
+[data-pres]:not([data-decor]) {
+  --voix: 0.72;
+}
+/* Tracés une première fois sans qu'on les voie. */
+[data-etape='chargement'] {
+  --voix: 0.01;
+  --nuit: 0.01;
 }
 .mots {
   position: absolute;
@@ -27,7 +37,7 @@ body {
 [data-mots='neige'] .mots[data-cote='neige'],
 [data-mots='glace'] .mots[data-cote='glace'] {
   visibility: visible;
-  opacity: 1;
+  opacity: var(--voix);
   transition: opacity 0.6s;
 }
 
@@ -55,6 +65,9 @@ body {
 }
 .mots > button[hidden] {
   display: none;
+}
+[data-etape='chargement'] #voeux {
+  display: flex;
 }
 [data-mots=''] .mots > button {
   pointer-events: none; /* un mot qui s'en va ne se laisse plus toucher */
@@ -121,9 +134,7 @@ body:has(.voeu-ouvert) #voeux::after {
 }
 [data-mots='neige'] .mots[data-cote='neige'] > button::after,
 [data-mots='glace'] .mots[data-cote='glace'] > button::after {
-  animation:
-    reflet 2.3s ease-out calc(var(--tour, 0) * 0.4s) backwards,
-    souffle 3.6s ease-in-out calc(var(--tour, 0) * 1.3s) 8 alternate;
+  animation: reflet 2.3s ease-out calc(var(--tour, 0) * 0.4s) backwards;
 }
 @keyframes eveil {
   from {
@@ -148,6 +159,14 @@ body:has(.voeu-ouvert) #voeux::after {
   }
 }
 /* Sous la glace, la lumière respire encore une demi-minute, puis se pose : un téléphone aussi a droit au repos. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-mots='neige'] .mots[data-cote='neige'] > button::after,
+  [data-mots='glace'] .mots[data-cote='glace'] > button::after {
+    animation:
+      reflet 2.3s ease-out calc(var(--tour, 0) * 0.4s) backwards,
+      souffle 3.6s ease-in-out calc(var(--tour, 0) * 1.3s) 8 alternate;
+  }
+}
 @keyframes souffle {
   to {
     filter: blur(0.6px) brightness(0.62);
@@ -172,7 +191,7 @@ body:has(.voeu-ouvert) #voeux::after {
 [data-decor] #palettes {
   visibility: inherit;
   opacity: 1;
-  transition: opacity 0.4s;
+  transition: opacity 0.4s 0.16s; /* la phrase quitte d'abord la place */
 }
 #palettes legend,
 #palettes input {
@@ -263,16 +282,18 @@ body:has(.voeu-ouvert) #voeux::after {
   background: linear-gradient(to right, #8a6327, #ffe2a4 38%, #b98a3e 70%, #6f4d1c);
 }
 /* On vient de les accrocher : elles se balancent. Celles qu'on choisit prennent un élan de plus. */
-[data-decor] #palettes i {
-  --apres: calc(var(--n) * 0.1s);
-  animation: balance 2.8s var(--apres) both;
-}
-[data-decor] #palettes i + i {
-  --apres: calc(var(--n) * 0.1s + 0.08s);
-}
-[data-decor] #palettes :checked ~ i {
-  animation: balance 2.8s var(--apres) both, elan 2.2s;
-  animation-composition: replace, add;
+@media (prefers-reduced-motion: no-preference) {
+  [data-decor] #palettes i {
+    --apres: calc(var(--n) * 0.1s + 0.16s);
+    animation: balance 2.8s var(--apres) both;
+  }
+  [data-decor] #palettes i + i {
+    --apres: calc(var(--n) * 0.1s + 0.24s);
+  }
+  [data-decor] #palettes :checked ~ i {
+    animation: balance 2.8s var(--apres) both, elan 2.2s;
+    animation-composition: replace, add;
+  }
 }
 @keyframes elan {
   from,
@@ -322,7 +343,12 @@ body:has(.voeu-ouvert) #voeux::after {
 /* La phrase, au-dessus des mots. */
 #consigne[data-haut] {
   max-width: min(38vw, 34em);
-  translate: 0 calc((var(--rang) + var(--etage) + 6px) * -1);
+  translate: 0 calc((var(--rang) + var(--etage, 0px) + 6px) * -1);
+}
+/* Les palettes se glissent entre la phrase et les mots. Elle n'est pas plus large qu'elles : de près, elle laisse les branches tranquilles. */
+#consigne[data-etage] {
+  --etage: var(--palettes);
+  max-width: 22em;
 }
 #consigne[data-givre] {
   color: var(--givre);
@@ -344,7 +370,7 @@ body:has(.voeu-ouvert) #voeux::after {
 }
 [data-mots='neige'] #sapin {
   visibility: visible;
-  opacity: 1;
+  opacity: var(--voix);
   transition: opacity 1.4s 1.5s;
 }
 
@@ -357,21 +383,19 @@ main::before {
   z-index: -1;
   width: min(62vw, 900px);
   height: min(46vh, 420px);
-  background: radial-gradient(ellipse 100% 100% at 0 100%, rgb(5 11 28 / 0.62), rgb(5 11 28 / 0.5) 35%, rgb(5 11 28 / 0.18) 70%, transparent);
+  background: radial-gradient(ellipse 100% 100% at 0 100%, rgb(5 11 28 / 0.9), rgb(5 11 28 / 0.75) 35%, rgb(5 11 28 / 0.3) 70%, transparent);
   transform-origin: 0 100%;
   opacity: 0;
   transition: opacity 0.8s, transform 0.8s var(--doux);
 }
 :is([data-mots='neige'], [data-mots='glace']) main::before {
-  opacity: 1;
-}
-
-/* De près, on ne regarde que le sapin : les mots baissent la voix, et la nuit s'étend sous eux pour couvrir la neige. */
-[data-pres] :is(.mots, #sapin) {
-  opacity: 0.72;
+  opacity: var(--nuit);
 }
 [data-pres] main::before {
   transform: scale(1.4, 1.1);
+}
+[data-pres][data-decor] main::before {
+  transform: scale(1.4, 1.35);
 }
 
 /* Une plaque de glace est ouverte : la phrase se tait, et les mots lui laissent la place s'il le faut. */
@@ -400,6 +424,7 @@ body:has(#carte[open]) .mots {
   body {
     --corps: clamp(17px, 5.6vw, 36px);
     --ecart: 10px;
+    --nuit: 1;
   }
   .mots {
     left: var(--marge);
@@ -438,5 +463,8 @@ body:has(#carte[open]) .mots {
   }
   [data-decor] main::before {
     transform: scaleY(1.35);
+  }
+  [data-pres][data-decor] main::before {
+    transform: scaleY(1.6);
   }
 }

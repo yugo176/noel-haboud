@@ -113,8 +113,8 @@ main {
     filter: blur(9px);
   }
 }
-/* Pendant le geste, ou quand on s'approche du sapin, il ne reste que la lumière. */
-[data-pres] #consigne {
+/* Pendant le geste, ou quand on s'approche du sapin, il ne reste que la lumière. Sauf pour dire où accrocher une boule. */
+[data-pres]:not([data-decor]) #consigne {
   opacity: 0;
 }
 [data-pres] #titre,
