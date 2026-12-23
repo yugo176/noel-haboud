@@ -9,6 +9,7 @@
     <link rel="icon" href="/etoile.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/basteleur-moonlight.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/ui/style.css" />
+    <link rel="stylesheet" href="/src/ui/words.css" />
   </head>
   <body data-etape="chargement">
     <picture class="affiche" aria-hidden="true">
@@ -19,8 +20,45 @@
     <main>
       <h1 id="titre"><span>Sous la glace,</span> <span>c’est déjà Noël.</span></h1>
       <p id="consigne" role="status"></p>
+      <div class="mots" data-cote="neige">
+        <button id="decorer" type="button" aria-pressed="false"><span>Décorer</span></button>
+        <fieldset id="palettes"><legend>La couleur des boules</legend></fieldset>
+        <button id="voeux" type="button" aria-haspopup="dialog" hidden><span>Vœux</span></button>
+        <button id="traverser" type="button"><span>L’autre côté</span></button>
+      </div>
+      <div class="mots" data-cote="glace">
+        <button id="revenir" type="button"><span>Revenir à la neige</span></button>
+      </div>
     </main>
+    <button id="sapin" type="button" aria-haspopup="dialog">Le sapin</button>
     <button id="son" type="button" aria-pressed="true" hidden><i aria-hidden="true"></i><span>Son</span></button>
+    <dialog id="carte" aria-labelledby="carte-nom">
+      <form method="dialog"><button class="carte-fermer" aria-label="Fermer"></button></form>
+      <div class="carte-page">
+        <header>
+          <img src="/src/ui/portrait.webp" width="96" height="128" loading="lazy" alt="Photo d’identité&nbsp;: le sapin, de face, toutes ampoules allumées." />
+          <p>Carte d’identité</p>
+          <h2 id="carte-nom">Le sapin</h2>
+          <p>Né sous la glace,<br />un soir de décembre.</p>
+        </header>
+        <ul>
+          <li><b>2,66&nbsp;m</b> <span>de la neige à la cime, <em>2,90&nbsp;m quand il met son étoile</em></span></li>
+          <li><b>116&nbsp;502</b> <span>aiguilles, <em>dont aucune sur le tapis</em></span></li>
+          <li><b>355</b> <span>ampoules, <em>allumées d’un seul doigt</em></span></li>
+          <li><b>66</b> <span>boules, <em id="carte-boules"></em></span></li>
+          <li><i>Adresse</i> <span>un lac gelé, sans autre vis-à-vis que son reflet</span></li>
+          <li><i>Entretien</i> <span>ni arrosoir, ni aspirateur</span></li>
+          <li><i>Signe particulier</i> <span>s’allume d’abord à l’envers</span></li>
+        </ul>
+        <footer>
+          Modèle du sapin&nbsp;: <a href="https://polyhaven.com/a/fir_sapling_medium" target="_blank" rel="noopener" lang="en">Fir Sapling Medium</a>, de Poly Haven (CC0).
+          Musique&nbsp;: <a href="https://pixabay.com/music/christmas-we-wish-you-a-merry-christmas-196020/" target="_blank" rel="noopener" lang="en">We Wish You a Merry Christmas</a>, d’Abydos_Music.
+          Caractères&nbsp;: <a href="https://velvetyne.fr/fonts/basteleur/" target="_blank" rel="noopener">Basteleur</a> et <a href="https://github.com/ateliertriay/bricolage" target="_blank" rel="noopener">Bricolage Grotesque</a>.
+          Dessiné avec <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a>.
+          <a href="/licences.txt" target="_blank" rel="noopener">Toutes les licences</a>
+        </footer>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

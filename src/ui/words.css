@@ -1,0 +1,442 @@
+/* Les mots posés sur la glace une fois le sapin allumé. */
+body {
+  --corps: min(clamp(21px, 2.3vw, 44px), 5.2vh); /* taille des mots */
+  --rang: max(46px, var(--corps) * 1.05 + 24px); /* hauteur de leur rangée, reflet compris */
+  --ecart: calc(var(--corps) * 1.6 - 14px); /* entre deux mots */
+  --fil: 18px; /* celui des boules */
+  --boule: calc(var(--corps) * 0.55 + 16px);
+  --palettes: calc(var(--fil) + var(--boule) + 54px); /* hauteur de leur rangée */
+  --etage: 0px; /* ce qu'elles prennent sous la phrase, quand elles sont là */
+}
+[data-decor] {
+  --etage: var(--palettes);
+}
+.mots {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  gap: var(--ecart);
+  width: max-content;
+  /* Une ombre de nuit : de près, les mots passent devant la neige. */
+  filter: drop-shadow(0 0 9px rgb(4 9 24 / 0.75));
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.4s, visibility 0s 0.4s;
+}
+[data-mots='neige'] .mots[data-cote='neige'],
+[data-mots='glace'] .mots[data-cote='glace'] {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.6s;
+}
+
+/*
+ * Un mot, et son reflet déjà doré : comme le sapin au début de l'histoire.
+ * Quand on touche le mot, l'or remonte du reflet dans les lettres.
+ * De l'autre côté, tout s'inverse : le mot est doré, et c'est la neige qui remonte.
+ */
+.mots > button {
+  --lettres: var(--givre);
+  --reflet: var(--or);
+  --cote: 0.3em;
+  --pose: 10px;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  height: var(--rang);
+  margin: 0 calc(var(--cote) * -1);
+  padding: var(--pose) var(--cote) 0;
+  font: 400 var(--corps) / 1 Basteleur, Georgia, serif;
+  letter-spacing: -0.005em;
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.mots > button[hidden] {
+  display: none;
+}
+[data-mots=''] .mots > button {
+  pointer-events: none; /* un mot qui s'en va ne se laisse plus toucher */
+}
+#revenir {
+  --lettres: var(--or);
+  --reflet: var(--givre);
+}
+.mots > button span {
+  /* De la place pour les accents et les queues de lettres : la couleur s'arrête au bord. */
+  margin: -0.2em 0 -0.3em;
+  padding: 0.2em 0 0.3em;
+  background: linear-gradient(to top, var(--reflet) 38%, var(--lettres) 62%) 0 0 / 100% 300%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transition: background-position 0.7s var(--doux);
+}
+.mots > button::after {
+  content: attr(data-mot);
+  content: attr(data-mot) / '';
+  position: absolute;
+  top: var(--pose);
+  left: var(--cote);
+  color: var(--reflet);
+  opacity: 0.62;
+  filter: blur(0.6px);
+  -webkit-mask: linear-gradient(to top, transparent 0.2em, #000 0.24em, rgb(0 0 0 / 0.45) 0.55em, transparent 1.05em);
+  mask: linear-gradient(to top, transparent 0.2em, #000 0.24em, rgb(0 0 0 / 0.45) 0.55em, transparent 1.05em);
+  /* Retourné autour de la ligne où les lettres sont posées. */
+  transform-origin: 0 0.775em;
+  transform: translateY(0.06em) scaleY(-0.94);
+  transition: opacity 0.5s;
+  pointer-events: none;
+}
+/* Doré aussi tant que dure ce qu'il a ouvert. */
+.mots > button:is(:active, [aria-pressed='true']) span,
+body:has(.voeu-ouvert) #voeux span {
+  background-position: 0 100%;
+}
+.mots > button:is(:active, [aria-pressed='true'])::after,
+body:has(.voeu-ouvert) #voeux::after {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .mots > button:hover span {
+    background-position: 0 100%;
+  }
+  .mots > button:hover::after {
+    opacity: 0.9;
+  }
+}
+
+/* L'arrivée : le reflet d'abord, puis le mot sort de la glace, encore doré, et se couvre de givre. */
+#voeux {
+  --tour: 1;
+}
+#traverser {
+  --tour: 2;
+}
+[data-mots='neige'] .mots[data-cote='neige'] > button span,
+[data-mots='glace'] .mots[data-cote='glace'] > button span {
+  animation: eveil 2.3s var(--doux) calc(var(--tour, 0) * 0.4s + 0.45s) backwards;
+}
+[data-mots='neige'] .mots[data-cote='neige'] > button::after,
+[data-mots='glace'] .mots[data-cote='glace'] > button::after {
+  animation:
+    reflet 2.3s ease-out calc(var(--tour, 0) * 0.4s) backwards,
+    souffle 3.6s ease-in-out calc(var(--tour, 0) * 1.3s) 8 alternate;
+}
+@keyframes eveil {
+  from {
+    opacity: 0;
+    transform: translateY(0.32em);
+    filter: blur(7px);
+    background-position: 0 100%;
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    background-position: 0 100%;
+  }
+}
+@keyframes reflet {
+  from {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+/* Sous la glace, la lumière respire encore une demi-minute, puis se pose : un téléphone aussi a droit au repos. */
+@keyframes souffle {
+  to {
+    filter: blur(0.6px) brightness(0.62);
+  }
+}
+
+/* Les palettes : des paires de boules de verre, pendues à un fil, leur nom en dessous. */
+#palettes {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: flex;
+  gap: clamp(20px, 3vw, 52px);
+  width: max-content;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.3s, visibility 0s 0.3s;
+}
+[data-decor] #palettes {
+  visibility: inherit;
+  opacity: 1;
+  transition: opacity 0.4s;
+}
+#palettes legend,
+#palettes input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#palettes label {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 8px;
+  width: min-content;
+  height: calc(var(--palettes) - 10px);
+  padding-top: var(--fil);
+  color: rgb(228 236 255 / 0.72);
+  font: 450 15px/20px Bricolage, system-ui, sans-serif;
+  text-shadow: 0 0 14px rgb(4 9 24 / 0.8);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.4s;
+}
+#palettes span {
+  flex: 1 0 100%;
+}
+#palettes label:has(:checked) {
+  color: var(--or);
+}
+#palettes label:not(:has(:checked)) i {
+  filter: brightness(0.74) saturate(0.85);
+}
+#palettes label:has(:focus-visible) {
+  outline: 2px solid var(--or);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+@media (hover: hover) {
+  #palettes label:hover {
+    color: var(--or);
+  }
+  #palettes label:hover i {
+    filter: none;
+  }
+}
+/* Du verre : la lune en haut, une ampoule qui s'y mire, la lueur du lac par-dessous, et la nuit sur les bords. */
+#palettes i {
+  position: relative;
+  flex: none;
+  width: var(--boule);
+  height: var(--boule);
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 24% 17% at 33% 23%, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.3) 58%, transparent),
+    radial-gradient(circle at 74% 60%, rgb(255 232 184 / 0.95) 0 2.5%, transparent 9%),
+    radial-gradient(ellipse 74% 38% at 54% 100%, rgb(255 188 106 / 0.6), transparent),
+    radial-gradient(circle, transparent 60%, rgb(190 215 255 / 0.26) 71%),
+    radial-gradient(circle at 38% 30%, color-mix(in oklab, var(--teinte), white 20%), var(--teinte) 40%, color-mix(in oklab, var(--teinte), #050b1c 68%) 92%);
+  transform-origin: 50% calc(var(--fil) * -1);
+  transition: filter 0.4s;
+}
+#palettes i + i {
+  width: calc(var(--boule) * 0.68);
+  height: calc(var(--boule) * 0.68);
+  margin: calc(var(--boule) * 0.5) 0 calc(var(--boule) * -0.18) calc(var(--boule) * -0.16);
+}
+/* Le fil, puis l'attache dorée. */
+#palettes i::before,
+#palettes i::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 1px;
+  height: var(--fil);
+  background: linear-gradient(to top, var(--or), transparent);
+  transform: translateX(-50%);
+}
+#palettes i::after {
+  bottom: calc(100% - 1.5px);
+  width: 27%;
+  height: 16%;
+  border-radius: 1.5px 1.5px 0 0;
+  background: linear-gradient(to right, #8a6327, #ffe2a4 38%, #b98a3e 70%, #6f4d1c);
+}
+/* On vient de les accrocher : elles se balancent. Celles qu'on choisit prennent un élan de plus. */
+[data-decor] #palettes i {
+  --apres: calc(var(--n) * 0.1s);
+  animation: balance 2.8s var(--apres) both;
+}
+[data-decor] #palettes i + i {
+  --apres: calc(var(--n) * 0.1s + 0.08s);
+}
+[data-decor] #palettes :checked ~ i {
+  animation: balance 2.8s var(--apres) both, elan 2.2s;
+  animation-composition: replace, add;
+}
+@keyframes elan {
+  from,
+  to {
+    animation-timing-function: ease-out;
+  }
+  12% {
+    transform: rotate(-15deg);
+    animation-timing-function: ease-in-out;
+  }
+  36% {
+    transform: rotate(10deg);
+    animation-timing-function: ease-in-out;
+  }
+  60% {
+    transform: rotate(-5deg);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: rotate(2deg);
+    animation-timing-function: ease-in-out;
+  }
+}
+@keyframes balance {
+  from {
+    transform: rotate(26deg);
+    animation-timing-function: ease-in-out;
+  }
+  18% {
+    transform: rotate(-17deg);
+    animation-timing-function: ease-in-out;
+  }
+  38% {
+    transform: rotate(10deg);
+    animation-timing-function: ease-in-out;
+  }
+  58% {
+    transform: rotate(-5deg);
+    animation-timing-function: ease-in-out;
+  }
+  78% {
+    transform: rotate(2deg);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+/* La phrase, au-dessus des mots. */
+#consigne[data-haut] {
+  max-width: min(38vw, 34em);
+  translate: 0 calc((var(--rang) + var(--etage) + 6px) * -1);
+}
+#consigne[data-givre] {
+  color: var(--givre);
+}
+/* S'il faut aller à la ligne, on coupe entre deux idées. */
+#consigne span {
+  display: inline-block;
+}
+
+/* En haut à gauche, un mot discret mène à la carte du sapin. */
+#sapin {
+  position: fixed;
+  top: calc(var(--haut) - 14px);
+  left: calc(var(--marge) - 14px);
+  min-height: 44px;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.4s, visibility 0s 0.4s;
+}
+[data-mots='neige'] #sapin {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 1.4s 1.5s;
+}
+
+/* Un voile de nuit sous les mots : la glace se calme derrière eux. */
+main::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: -1;
+  width: min(62vw, 900px);
+  height: min(46vh, 420px);
+  background: radial-gradient(ellipse 100% 100% at 0 100%, rgb(5 11 28 / 0.62), rgb(5 11 28 / 0.5) 35%, rgb(5 11 28 / 0.18) 70%, transparent);
+  transform-origin: 0 100%;
+  opacity: 0;
+  transition: opacity 0.8s, transform 0.8s var(--doux);
+}
+:is([data-mots='neige'], [data-mots='glace']) main::before {
+  opacity: 1;
+}
+
+/* De près, on ne regarde que le sapin : les mots baissent la voix, et la nuit s'étend sous eux pour couvrir la neige. */
+[data-pres] :is(.mots, #sapin) {
+  opacity: 0.72;
+}
+[data-pres] main::before {
+  transform: scale(1.4, 1.1);
+}
+
+/* Une plaque de glace est ouverte : la phrase se tait, et les mots lui laissent la place s'il le faut. */
+body:has(.voeu-ouvert, #carte[open]) #consigne,
+body:has(#carte[open]) .mots {
+  opacity: 0;
+}
+@media (max-width: 920px), (max-aspect-ratio: 85/100) {
+  body:has(.voeu-ouvert) .mots[data-cote] {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.3s, visibility 0s 0.3s;
+  }
+}
+
+/* Fenêtre basse : les boules se rapprochent des mots. */
+@media (max-height: 480px) {
+  body {
+    --fil: 11px;
+    --palettes: calc(var(--fil) + var(--boule) + 38px);
+  }
+}
+
+/* Écran en hauteur : les mots prennent toute la largeur, et la nuit monte derrière eux. */
+@media (max-aspect-ratio: 85/100) {
+  body {
+    --corps: clamp(17px, 5.6vw, 36px);
+    --ecart: 10px;
+  }
+  .mots {
+    left: var(--marge);
+    right: var(--marge);
+    bottom: calc(env(safe-area-inset-bottom) + 10px);
+    justify-content: space-between;
+    width: auto;
+    max-width: 600px;
+    margin: 0 auto;
+  }
+  .mots[data-cote='glace'] {
+    justify-content: center;
+  }
+  #palettes {
+    right: 0;
+    gap: 0;
+    justify-content: space-between;
+    width: auto;
+  }
+  #palettes label {
+    justify-content: center;
+    width: 32%;
+    font-size: clamp(13px, 3.85vw, 16px);
+    text-align: center;
+  }
+  #consigne[data-haut] {
+    right: var(--marge);
+    max-width: none;
+    text-align: center;
+    text-wrap: balance;
+  }
+  main::before {
+    width: 100%;
+    height: 250px;
+    background: linear-gradient(to top, rgb(5 11 28 / 0.94), rgb(5 11 28 / 0.8) 30%, rgb(5 11 28 / 0.42) 62%, rgb(5 11 28 / 0.12) 85%, transparent);
+  }
+  [data-decor] main::before {
+    transform: scaleY(1.35);
+  }
+}
