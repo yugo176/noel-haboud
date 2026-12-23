@@ -64,6 +64,16 @@ export function install(stage: Stage) {
         end();
         return grab(`${name}-arret`);
       },
+      /** Première image de la page, sans flocons ni onde : elle s'affiche pendant que le sapin se charge. */
+      async poster() {
+        for (const [name, frame, w, h] of [['affiche-large', FRAMES.opening, 2016, 864], ['affiche-haute', FRAMES.openingHigh, 1088, 1280]] as const) {
+          look({ ...frame, front: -1 }, w, h);
+          turn(96, false);
+          pipe.glow(stage.camera);
+          pipe.show(stage.time, stage.camera);
+          await grab(name);
+        }
+      },
       level(i: number) {
         stage.quality = LEVELS[i]!;
         stage.resize();

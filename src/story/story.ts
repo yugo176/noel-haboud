@@ -19,16 +19,27 @@ export class Story {
   /** Fissure : longueur et éclat. */
   grow = 0;
   gold = 0;
-  /** Vrai si l'allumage s'est joué tout seul, sans geste. */
-  alone = false;
   private held = false;
   private t = 0;
   private idle = 0;
 
+  /** Peut-on (re)jouer l'allumage ? Oui à l'ouverture, ou s'il s'est joué sans personne. */
+  get ready() {
+    return get('phase') === 'ouverture' || (get('phase') === 'allume' && get('seul'));
+  }
+
   press() {
     this.held = true;
     this.idle = 0;
-    if (get('phase') === 'ouverture') set('phase', 'appel');
+    // Le sapin s'allumait seul : le visiteur prend la main.
+    if (get('phase') === 'appel') set('seul', false);
+    if (!this.ready) return;
+    if (get('phase') === 'allume') {
+      set('seul', false);
+      set('geste', 0);
+      set('montee', 0);
+    }
+    set('phase', 'appel');
   }
 
   release() {
@@ -48,10 +59,21 @@ export class Story {
     this.depth = 3.4;
     this.spark = this.flash = this.grow = this.gold = this.idle = 0;
     this.snow = 1;
-    this.alone = false;
+    set('seul', false);
     set('geste', 0);
     set('montee', 0);
     set('phase', 'ouverture');
+  }
+
+  /** La lumière du vrai sapin redescend vers la glace. */
+  private sink(dt: number) {
+    if (this.front <= -1) return;
+    this.front = Math.min(this.front, TOP) - dt * 3.4;
+    this.spark = 0.6;
+    if (this.front < -0.15) {
+      this.front = -1;
+      this.spark = 0;
+    }
   }
 
   private begin(phase: 'silence' | 'montee' | 'allume') {
@@ -64,12 +86,13 @@ export class Story {
     const before = [this.front, this.depth, this.spark, this.flash].join();
     const phase = get('phase');
     this.t += dt;
+    if (phase === 'ouverture' || phase === 'appel') this.sink(dt);
     if (phase === 'ouverture') {
       this.idle += dt;
       this.gold = Math.max(0, this.gold - dt * 2);
       if (this.idle > TEMPO.seul) {
-        this.alone = true;
         this.press();
+        set('seul', true);
       }
     } else if (phase === 'appel') {
       const g = clamp(get('geste') + (this.held ? dt / TEMPO.appel : -dt / TEMPO.retour));
@@ -78,7 +101,7 @@ export class Story {
       this.gold = Math.min(1, g * 6);
       this.depth = 3.4 - 3.65 * ease(g);
       if (g <= 0 && !this.held) set('phase', 'ouverture');
-      if (g >= 1 && this.alone) this.release();
+      if (g >= 1 && get('seul')) this.release();
     } else if (phase === 'silence') {
       this.snow = Math.max(0, 1 - this.t * 5);
       this.gold = Math.max(0.12, 1 - this.t * 1.6);

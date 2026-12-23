@@ -3,7 +3,7 @@ import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, PROBE, Watch, type Quality } from './render/quality';
 import { M, U } from './render/shared';
 import { Flakes } from './scene/flakes';
-import { FRAMES, Orbit } from './scene/orbit';
+import { FRAMES, opening, Orbit } from './scene/orbit';
 import { forest } from './scene/panorama';
 import { World } from './scene/world';
 import { get, on, set } from './state';
@@ -56,12 +56,15 @@ export class Stage {
     this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
     this.parts = [[this.tree.real], [this.world.back, this.world.under, this.tree.mirror, this.world.ice]];
-    Object.assign(this.orbit, FRAMES.opening);
+    Object.assign(this.orbit, opening(this.aspect));
     this.resize();
     this.level = levelFor(this.measure(5));
     this.quality = LEVELS[this.level]!;
     this.resize();
-    addEventListener('resize', () => this.resize());
+    addEventListener('resize', () => {
+      if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
+      this.resize();
+    });
     this.listen();
   }
 
@@ -194,8 +197,9 @@ export class Stage {
     gestures(this.canvas, {
       press: (x, y) => {
         story.touch();
-        if (get('phase') !== 'ouverture') return;
-        const p = this.touch(x, y) ?? this.spot();
+        const on = this.touch(x, y);
+        if (!story.ready || (!on && get('phase') !== 'ouverture')) return;
+        const p = on ?? this.spot();
         this.crack.aim(p.x, p.z, Math.floor(performance.now()));
         story.press();
       },
@@ -212,11 +216,11 @@ export class Stage {
         if (get('phase') !== 'appel') orbit.zoomBy(k);
       },
     });
+    on('seul', (alone) => {
+      const p = this.spot();
+      if (alone) this.crack.aim(p.x, p.z, 7);
+    });
     on('phase', (phase) => {
-      if (phase === 'appel' && story.alone) {
-        const p = this.spot();
-        this.crack.aim(p.x, p.z, 7);
-      }
       // Une fois l'étoile allumée, on s'approche doucement.
       if (phase === 'allume') orbit.glide(FRAMES.rest, this.calm.matches ? 0 : 5);
     });

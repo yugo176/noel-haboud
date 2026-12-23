@@ -102,8 +102,13 @@ export interface Frame {
 export const FRAMES = {
   /** Le sapin éteint et tout son reflet. */
   opening: { target: -0.05, tall: 3.2, wide: 1.32, height: 0.9 },
+  /** La même chose sur un écran en hauteur : le ciel reste libre pour le titre. */
+  openingHigh: { target: 0.2, tall: 3.62, wide: 1.32, height: 0.95 },
   /** Le sapin seul, posé sur la glace. */
   tree: { target: 0.905, tall: 2.2, wide: 1.24, height: 0.8 },
   /** Le sapin allumé, avec un bon morceau de son reflet : la vue de repos. */
   rest: { target: 0.62, tall: 2.5, wide: 1.26, height: 0.92 },
 };
+
+/** Cadrage d'ouverture selon la forme de l'écran. */
+export const opening = (aspect: number): Frame => (aspect < 0.85 ? FRAMES.openingHigh : FRAMES.opening);

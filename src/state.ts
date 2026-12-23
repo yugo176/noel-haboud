@@ -22,6 +22,8 @@ export interface State {
   geste: number;
   /** Hauteur atteinte par la lumière dans le vrai sapin, de 0 à 1. */
   montee: number;
+  /** Vrai si le sapin s'est allumé tout seul, faute de geste : le premier geste rejouera la scène. */
+  seul: boolean;
   /** Vrai quand on regarde depuis l'autre côté de la glace. */
   dessous: boolean;
   /** Numéro de la palette choisie. */
@@ -42,6 +44,7 @@ const state: State = {
   chargement: 0,
   geste: 0,
   montee: 0,
+  seul: false,
   dessous: false,
   palette: 0,
   boules: 0,

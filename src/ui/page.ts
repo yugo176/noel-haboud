@@ -1,0 +1,49 @@
+import { get, on, set, type Phase } from '../state';
+
+const $ = <E extends HTMLElement>(q: string) => document.querySelector<E>(q)!;
+const finger = matchMedia('(pointer: coarse)');
+
+/** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. */
+function hint(phase: Phase, full: boolean, early: boolean): string {
+  const touch = finger.matches;
+  if (phase === 'appel' && full) return 'Relâchez.';
+  if (phase === 'allume' && get('seul')) return touch ? 'Posez le doigt sur la glace pour l’allumer vous-même.' : 'Appuyez sur la glace pour l’allumer vous-même.';
+  if (phase !== 'ouverture') return '';
+  if (early) return touch ? 'Gardez le doigt un peu plus longtemps.' : 'Gardez le bouton enfoncé un peu plus longtemps.';
+  return touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.';
+}
+
+/** Les mots posés sur la scène : ils suivent l'histoire et s'effacent devant elle. */
+export function page() {
+  const say = $('#consigne');
+  const sound = $<HTMLButtonElement>('#son');
+  let shown = '';
+  let early = false;
+  let wait = 0;
+
+  const tell = (text: string) => {
+    if (text === shown) return;
+    shown = text;
+    say.classList.add('change');
+    clearTimeout(wait);
+    wait = window.setTimeout(() => {
+      say.textContent = text;
+      if (text) say.classList.remove('change');
+    }, say.textContent ? 260 : 0);
+  };
+  const refresh = () => tell(hint(get('phase'), get('geste') >= 1, early));
+
+  on('phase', (phase, before) => {
+    document.body.dataset.etape = phase;
+    early = phase === 'ouverture' && before === 'appel';
+    refresh();
+  });
+  on('geste', (now, before) => {
+    if (now >= 1 !== before >= 1) refresh();
+  });
+  on('chargement', (part) => document.body.style.setProperty('--charge', String(part)));
+  finger.addEventListener('change', refresh);
+
+  sound.addEventListener('click', () => set('son', !get('son')));
+  on('son', (yes) => sound.setAttribute('aria-pressed', String(yes)));
+}

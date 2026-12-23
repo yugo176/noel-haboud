@@ -25,7 +25,11 @@ export function gestures(el: HTMLElement, to: Gestures) {
   };
   el.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return;
-    el.setPointerCapture(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Le doigt s'est déjà levé : rien à suivre.
+    }
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (down.size === 1) {
       start = { x: e.clientX, y: e.clientY, t: e.timeStamp };

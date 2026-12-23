@@ -1,6 +1,24 @@
+@font-face {
+  font-family: Basteleur;
+  src: url('/fonts/basteleur-moonlight.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Bricolage;
+  src: url('/fonts/bricolage-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  background: #03060f;
+  background: #050b1c;
+  --givre: #e4ecff;
+  --or: #f6c983;
+  --marge: clamp(20px, 4.4vw, 72px);
+  --bas: max(var(--marge), env(safe-area-inset-bottom));
+  --haut: max(clamp(18px, 3.4vw, 48px), env(safe-area-inset-top));
+  --doux: cubic-bezier(0.22, 0.7, 0.2, 1);
 }
 * {
   box-sizing: border-box;
@@ -12,13 +30,183 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
 }
+body {
+  font: 400 17px/1.45 Bricolage, system-ui, sans-serif;
+  color: var(--givre);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* La première image, déjà là pendant que le sapin se charge. */
+.affiche,
+.affiche img,
 #scene {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+}
+.affiche img {
+  object-fit: cover;
+}
+#scene {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+  cursor: grab;
+  transition: opacity 1.4s linear;
+}
+#scene:active {
+  cursor: grabbing;
+}
+[data-etape='chargement'] #scene {
+  opacity: 0;
+}
+
+/* Le titre, puis la consigne. */
+main {
+  position: fixed;
+  left: var(--marge);
+  bottom: var(--bas);
+  pointer-events: none;
+  text-shadow: 0 0 22px rgb(4 9 24 / 0.75), 0 1px 3px rgb(4 9 24 / 0.5);
+}
+#titre {
+  font: 400 min(clamp(34px, 4.5vw, 84px), 11vh) / 1.03 Basteleur, Georgia, serif;
+  letter-spacing: -0.012em;
+}
+#titre span {
+  display: block;
+  animation: monte 1.8s var(--doux) both;
+}
+#titre span + span {
+  animation-delay: 0.35s;
+}
+#titre,
+#consigne {
+  transition: opacity 0.7s, transform 0.9s var(--doux), filter 0.7s;
+}
+#consigne {
+  min-height: 1.45em;
+  margin-top: 0.9em;
+  color: var(--or);
+  font-size: clamp(16px, 1.25vw, 21px);
+}
+#consigne.change {
+  opacity: 0;
+  transform: translateY(6px);
+  transition-duration: 0.25s;
+}
+@keyframes monte {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+    filter: blur(9px);
+  }
+}
+/* Pendant le geste, il ne reste que la lumière. */
+body:not([data-etape='chargement'], [data-etape='ouverture']) #titre {
+  opacity: 0;
+  transform: translateY(14px);
+  filter: blur(8px);
+}
+
+/* Avancement du chargement : un fil d'or sous le titre. */
+main::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0.7em;
+  width: 132px;
+  height: 1.5px;
+  background: var(--or);
+  transform: scaleX(var(--charge, 0));
+  transform-origin: left;
+  transition: transform 0.4s, opacity 0.8s;
+  opacity: 0;
+}
+[data-etape='chargement'] main::after {
+  opacity: 0.85;
+}
+
+/* Boutons : de simples mots. */
+button {
+  font: 500 15px/1 Bricolage, system-ui, sans-serif;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 14px;
+  cursor: pointer;
+  text-shadow: 0 0 14px rgb(4 9 24 / 0.8);
+}
+button:hover {
+  color: var(--or);
+}
+:focus-visible {
+  outline: 2px solid var(--or);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+#scene:focus-visible {
+  outline: 2px solid rgb(246 201 131 / 0.55);
+  outline-offset: -6px;
+}
+#son {
+  position: fixed;
+  top: calc(var(--haut) - 14px);
+  right: calc(var(--marge) - 14px);
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+#son i {
+  width: 15px;
+  height: 11px;
+  background: linear-gradient(currentColor 0 0) 0 50% / 2px 5px, linear-gradient(currentColor 0 0) 50% 50% / 2px 11px, linear-gradient(currentColor 0 0) 100% 50% / 2px 7px;
+  background-repeat: no-repeat;
+  transition: background-size 0.35s var(--doux);
+}
+#son[aria-pressed='false'] i {
+  background-size: 2px 2px, 2px 2px, 2px 2px;
+}
+#son[aria-pressed='false'] span {
+  opacity: 0.6;
+}
+
+/* Écran en hauteur : le titre passe dans le ciel, la consigne reste près du doigt. */
+@media (max-aspect-ratio: 85/100) {
+  main {
+    inset: 0;
+    bottom: 0;
+  }
+  #titre {
+    position: absolute;
+    left: var(--marge);
+    top: var(--haut);
+    font-size: clamp(25px, 7.1vw, 52px);
+  }
+  #consigne {
+    position: absolute;
+    left: var(--marge);
+    bottom: calc(env(safe-area-inset-bottom) + 20px);
+    max-width: 8.2em;
+    font-size: clamp(16px, 4.2vw, 24px);
+    line-height: 1.32;
+  }
+  main::after {
+    left: var(--marge);
+    bottom: calc(env(safe-area-inset-bottom) + 28px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01s !important;
+    transition-duration: 0.01s !important;
+  }
 }
