@@ -1,6 +1,6 @@
 import { Sound } from './audio/sound';
 import { giftIn } from './gift';
-import { set } from './state';
+import { on, set } from './state';
 import { Stage } from './stage';
 import { page } from './ui/page';
 import { postcard } from './ui/postcard';
@@ -11,7 +11,18 @@ try {
   await stage.load((part) => set('chargement', part));
   const sound = new Sound();
   stage.story.clock = () => sound.since;
-  stage.hang.onSound = (what, pan) => sound.play(what, what === 'verre' ? { level: 0.4, rate: 0.9 + Math.random() * 0.3, pan } : { level: 0.2, rate: 1.5 + Math.random() * 0.4, pan });
+  stage.hang.onSound = (what, pan, high) => {
+    if (what === 'branche') return sound.chime(high, 0.34, pan);
+    sound.pierce(0.2, pan);
+    sound.drip(0.45, what === 'sort', pan);
+  };
+  stage.lueurs.onLand = () => {
+    sound.drip(0.4, false);
+    sound.chime(0, 0.22);
+  };
+  stage.onCross = () => sound.pierce(0.45);
+  // Chaque vœu a sa note : la même à chaque lecture.
+  on('voeu', (wish) => wish && sound.chime(([...wish.id].reduce((n, c) => n + c.charCodeAt(0), 0) % 8) / 8, 0.18));
   // Un navigateur n'accepte le son qu'à la fin d'un geste. Après un long appui, certains iPhone refusent pointerup et acceptent touchend.
   for (const end of ['pointerup', 'touchend', 'keyup', 'click']) addEventListener(end, () => sound.unlock());
   postcard(stage);

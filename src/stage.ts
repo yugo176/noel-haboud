@@ -240,6 +240,9 @@ export class Stage {
     this.show();
   }
 
+  /** Prévenue quand l'œil traverse la glace. */
+  onCross: () => void = () => {};
+
   /** Passe d'un monde à l'autre : ce qui était sous la glace est maintenant au-dessus. */
   turnOver(side: number, open = 0) {
     const flip = side !== this.orbit.side;
@@ -250,6 +253,7 @@ export class Stage {
     this.tree.turn(side);
     this.orbit.side = side;
     this.pipe.turnOver();
+    if (get('passage')) this.onCross();
   }
 
   /** Met à jour l'œil, des deux côtés de la glace. */

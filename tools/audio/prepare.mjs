@@ -20,10 +20,18 @@ const KINDS = {
   musique: { hint: ['musique', 'music'], words: /musi(que|c)/, level: -16, rate: '160k' },
   vent: { hint: ['vent', 'wind'], words: /\bvents?\b|wind(?!ow|ing| ?chime)/, level: -30, rate: '96k', keep: 24 },
   glace: { hint: ['glace', 'ice', 'crack'], words: /\bglace|\bice(?!land)|(?<!nut ?)crack(?!l)|craqu/, level: -20, rate: '96k', keep: 1.5 },
-  verre: { hint: ['verre', 'glass'], words: /verre|glass/, level: -20, rate: '96k', keep: 3.5 },
+  // Le fichier est un verre qui éclate : on ne garde que les derniers éclats, clairs et légers. Le fracas ferait croire qu'une boule se casse.
+  verre: { hint: ['verre', 'glass'], words: /verre|glass/, level: -24, rate: '96k', at: [0.785, 1.81], filter: 'highpass=f=1800' },
+  goutte: { hint: ['goutte', 'drip'], words: /\bgouttes?\b|\bdrips?\b|\bdrops?\b/, level: -20, rate: '96k', at: [15.955, 16.4] },
   clochette: { hint: ['clochette', 'bell'], words: /cloch|chime|bell(?![aeiouy])/, level: -20, rate: '96k', keep: 5 },
 };
 const NAMES = Object.keys(KINDS);
+
+/** Des sons tirés d'un autre fichier : un seul craquement net, et un seul tintement, sans le battement de la clochette qu'on agite. */
+const PIECES = {
+  perce: { from: 'glace', level: -20, rate: '96k', at: [1.315, 1.56] },
+  tinte: { from: 'clochette', level: -20, rate: '96k', at: [0.275, 2.1] },
+};
 
 /* ---------- outils ---------- */
 const stop = (why) => {
@@ -85,13 +93,14 @@ function cut(file, name, length) {
 
 /** Convertit un fichier. Renvoie ce qu'il faut en dire, ou l'erreur rencontrée. */
 function convert({ file, length }, name) {
-  const { level, rate } = KINDS[name];
-  const part = cut(file, name, length);
+  const { level, rate, at, filter } = KINDS[name] ?? PIECES[name];
+  const part = at ? { start: at[0], end: Math.min(at[1], length) } : cut(file, name, length);
   if (!part) return { error: 'il ne contient que du silence' };
   const { start, end } = part;
   const filters = [`atrim=start=${start}:end=${end}`, 'asetpts=PTS-STARTPTS', 'aformat=channel_layouts=stereo'];
+  if (filter) filters.push(filter);
   if (name !== 'musique' && name !== 'vent') {
-    const fade = Math.min(0.4, (end - start) * 0.3);
+    const fade = at ? (end - start) * 0.5 : Math.min(0.4, (end - start) * 0.3);
     filters.push('afade=t=in:d=0.004', `afade=t=out:st=${end - start - fade}:d=${fade}`);
   }
   const before = measure(file, filters.join());
@@ -167,7 +176,9 @@ for (const s of sounds) {
 /* ---------- convertir et raconter ---------- */
 console.log(`\nOriginaux : ${FROM}`);
 if (!sounds.length) console.log(fs.existsSync(FROM) ? 'Aucun son à préparer.' : "Ce dossier n'existe pas.");
-for (const name of NAMES.filter((k) => found[k])) {
+for (const [name, { from }] of Object.entries(PIECES)) if (found[from]) found[name] = found[from];
+const ALL = [...NAMES, ...Object.keys(PIECES)];
+for (const name of ALL.filter((k) => found[k])) {
   const { show } = found[name];
   process.stdout.write(`  ${`${name}.m4a`.padEnd(15)}`);
   const r = convert(found[name], name);
@@ -179,13 +190,13 @@ for (const name of NAMES.filter((k) => found[k])) {
   const size = `${fr(fs.statSync(r.target).size / 1e6, 2)} Mo`;
   console.log(`${clock(duration(r.target)).padEnd(10)}${size.padEnd(10)}volume ${fr(r.level).padEnd(8)}crête ${fr(r.peak).padEnd(8)}${show}`);
   if (r.single) notes.push(`${name} : un seul coup gardé, celui de ${clock(r.start)}, dans ${show}.`);
-  else if (r.start > 0.2 && name !== 'vent') notes.push(`${name} : ${clock(r.start)} de silence en moins au début de ${show}.`);
+  else if (r.start > 0.2 && name !== 'vent' && !(KINDS[name] ?? PIECES[name]).at) notes.push(`${name} : ${clock(r.start)} de silence en moins au début de ${show}.`);
   if (name === 'musique' && KINDS.musique.level - r.level > 1) notes.push(`musique : laissée plus douce que prévu (${fr(r.level)} au lieu de ${KINDS.musique.level}), pour ne pas écraser ses notes fortes.`);
 }
 
 // Un son préparé une fois précédente reste valable : la liste dit ce qui est vraiment dans le dossier.
 const ready = {};
-for (const name of NAMES) {
+for (const name of ALL) {
   const file = path.join(TO, `${name}.m4a`);
   if (!fs.existsSync(file)) continue;
   const length = duration(file);

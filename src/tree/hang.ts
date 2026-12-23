@@ -60,8 +60,8 @@ interface Idle {
  * Pendant le voyage, elles sont dessinées par-dessus l'image finie, avec la même lumière ; ensuite, elles font partie du sapin.
  */
 export class Hang {
-  /** Prévenue quand une boule perce la glace ou touche sa branche : à gauche (-1) ou à droite (1) de l'image. */
-  onSound: (what: 'glace' | 'verre', pan: number) => void = () => {};
+  /** Prévenue quand une boule sort du lac, y retombe ou touche sa branche : à gauche (-1) ou à droite (1) de l'image, et sa hauteur dans le sapin, de 0 à 1. */
+  onSound: (what: 'sort' | 'retombe' | 'branche', pan: number, high: number) => void = () => {};
   /** Places prises par le visiteur. */
   readonly mine = new Set<number>();
   private trips: Trip[] = [];
@@ -388,18 +388,18 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
     if (t.home) {
       if (!t.pierced && t.t >= TIME.fall) {
         t.pierced = true;
-        this.onSound('glace', pan());
+        this.onSound('retombe', pan(), 0);
       }
       if (t.t > TIME.fall + Math.max(TIME.sink, 1.7)) t.settle = 1;
       return;
     }
     if (!t.pierced && t.t >= TIME.under) {
       t.pierced = true;
-      this.onSound('glace', pan());
+      this.onSound('sort', pan(), 0);
     }
     if (!t.landed && t.t >= TIME.under + TIME.air) {
       t.landed = true;
-      this.onSound('verre', clamp(this.point.copy(t.hook).project(camera).x / 2 + 0.5) * 1.2 - 0.6);
+      this.onSound('branche', clamp(this.point.copy(t.hook).project(camera).x / 2 + 0.5) * 1.2 - 0.6, clamp((t.hook.y - 0.3) / 2));
       this.set.show(t.slot, 'mirror', true);
       pipe.refresh(this.point.set(t.hook.x, t.radius * DROP - t.hook.y, t.hook.z), t.radius * 1.6 + 0.05, 5, 16);
     }

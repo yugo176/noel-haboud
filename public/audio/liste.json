@@ -1,3 +1,10 @@
 {
-  "musique": 144.3
+  "musique": 144.3,
+  "vent": 24,
+  "glace": 1.5,
+  "verre": 1.02,
+  "goutte": 0.45,
+  "clochette": 2.77,
+  "perce": 0.24,
+  "tinte": 1.82
 }

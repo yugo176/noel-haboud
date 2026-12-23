@@ -160,6 +160,8 @@ export class Lueurs {
   private next = 0;
   private awake = false;
   private clock = 0;
+  /** Prévenue quand un vœu confié touche la glace. */
+  onLand: () => void = () => {};
   /** De 0 à 1 quand on lit un vœu, un peu moins quand il en tombe un ou qu'on décore le sapin : les autres s'effacent. */
   private hush = 0;
   /** Combien elles sont, sans à-coup. */
@@ -358,7 +360,9 @@ export class Lueurs {
     if (Math.floor(this.clock * 10) > before) this.hover();
     // De l'autre côté de la glace, on ne les verrait pas à travers elle : elles s'éteignent le temps du voyage.
     const lit = this.awake && !get('dessous') && !get('passage');
+    const above = this.fall && this.fall.t < DROP.time;
     if (this.fall && ((this.fall.t += dt) > 9 || !lit)) this.fall = null;
+    if (above && this.fall && this.fall.t >= DROP.time) this.onLand();
     const reading = get('voeu')?.id;
     const near = (x: number, to: number) => x + (to - x) * (1 - Math.exp(-dt * 3));
     const landed = this.fall ? this.fall.t - DROP.time : 9;

@@ -1,8 +1,8 @@
 import { get, on, set, type Phase } from '../state';
-import { SCORE } from './score';
+import { pitch, SCORE, STAR } from './score';
 
 const FOLDER = '/audio/';
-const FILES = ['musique', 'glace', 'clochette', 'verre', 'vent'];
+const FILES = ['musique', 'glace', 'clochette', 'tinte', 'perce', 'goutte', 'verre', 'vent'];
 const MEMORY = 'sapin-son';
 const OPEN = 20_000; // hertz : tout passe
 const ICE = 320; // sous la glace, avant que la lumière monte
@@ -12,13 +12,15 @@ const OUT = 0.8; // le limiteur remonte tout d'un cinquième : on baisse d'autan
 const VOICES = 6; // sons brefs en même temps
 const GAP = 0.06; // secondes entre deux fois le même son
 
-export type Effect = 'glace' | 'verre' | 'clochette';
+/** glace : la grande fissure. perce : un seul craquement net. verre : de petits éclats. goutte : une goutte d'eau. clochette : celle qu'on agite. tinte : une seule note. */
+export type Effect = 'glace' | 'perce' | 'verre' | 'goutte' | 'clochette' | 'tinte';
 
-/** Force (1 : tel quel), vitesse (1 : à sa hauteur), côté (-1 : à gauche, 1 : à droite). */
+/** Force (1 : tel quel), vitesse (1 : à sa hauteur), côté (-1 : à gauche, 1 : à droite), attente en secondes. */
 export interface Hit {
   level?: number;
   rate?: number;
   pan?: number;
+  after?: number;
 }
 
 interface Voice {
@@ -37,13 +39,13 @@ export const cutoff = (montee: number) => ICE * (OPEN / ICE) ** clamp(montee);
 /** La même en centièmes de demi-ton, comme l'oreille compte : un filtre glisse alors aussi vite dans les graves que dans les aigus. */
 export const cents = (hertz: number) => 1200 * Math.log2(hertz / OPEN);
 
-/** Ce qu'on doit entendre à chaque moment : rien pendant l'ouverture, et rien d'autre que la glace pendant le silence. */
+/** Ce qu'on doit entendre à chaque moment : le vent tant que le sapin est éteint, et rien d'autre que la glace pendant le silence. */
 export function mix(phase: Phase, montee: number) {
   const up = phase === 'allume' ? 1 : clamp(montee);
   return {
     music: plays(phase) ? 0.6 + 0.4 * up : 0,
     hertz: cutoff(up),
-    wind: phase === 'appel' ? 0.6 : plays(phase) ? 0.35 : 0,
+    wind: plays(phase) ? 0.45 : phase === 'ouverture' || phase === 'appel' ? 0.9 : 0,
   };
 }
 
@@ -130,8 +132,10 @@ export class Sound {
         this.music.pause();
         this.tend();
       } else if (phase === 'allume') {
-        this.hit('clochette', { level: 0.5, pan: -0.15 });
-        this.hit('verre', { level: 0.35, pan: 0.25 }, 0.45);
+        // La clochette, sur la note de la musique, puis deux gouttes de lumière dans le même accord.
+        this.hit('clochette', { level: 0.5, rate: STAR, pan: -0.15 });
+        this.hit('tinte', { level: 0.16, rate: pitch(0.99), pan: 0.3, after: 0.45 });
+        this.hit('tinte', { level: 0.12, rate: pitch(0.7), pan: -0.35, after: 0.9 });
       }
     });
     on('montee', () => {
@@ -195,6 +199,22 @@ export class Sound {
   /** Un son bref pour un geste du visiteur, par exemple une boule qu'on accroche. */
   play(name: Effect, hit?: Hit) {
     if (get('phase') !== 'silence') this.hit(name, hit);
+  }
+
+  /** Quelque chose traverse la glace : un craquement, et quelques éclats qui retombent. */
+  pierce(level: number, pan = 0) {
+    this.play('perce', { level, rate: 0.9 + Math.random() * 0.3, pan });
+    this.play('verre', { level: level * 0.55, rate: 1 + Math.random() * 0.25, pan, after: 0.03 });
+  }
+
+  /** Une goutte d'eau : claire pour ce qui sort du lac, plus grave pour ce qui y retombe. */
+  drip(level: number, out: boolean, pan = 0) {
+    this.play('goutte', { level, rate: (out ? 1 : 0.62) * (0.92 + Math.random() * 0.2), pan, after: out ? 0.05 : 0 });
+  }
+
+  /** Une note claire, toujours juste avec la musique. high : de 0, grave, à 1, aiguë. */
+  chime(high: number, level: number, pan = 0) {
+    this.play('tinte', { level, rate: pitch(high), pan });
   }
 
   /** Rien n'est demandé avant que la page soit prête. Son coupé, on ne lit que la liste : sans elle, pas de bouton pour le remettre. */
@@ -313,10 +333,10 @@ export class Sound {
 
   /** Un seul craquement, court et sec, même si le fichier en contient plusieurs. */
   private crack() {
-    this.hit('glace', { level: 0.7 }, 0, 0.8);
+    this.hit('glace', { level: 0.8 }, 0.8);
   }
 
-  private async hit(name: Effect, { level = 1, rate = 1, pan = 0 }: Hit = {}, after = 0, length = 0) {
+  private async hit(name: Effect, { level = 1, rate = 1, pan = 0, after = 0 }: Hit = {}, length = 0) {
     const { desk } = this;
     const buffer = this.sounds.get(name);
     if (!desk || !buffer || !this.awake) return;
