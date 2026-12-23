@@ -47,10 +47,33 @@ const shots = (): Plugin => ({
   },
 });
 
+/** L'aperçu du lien, quand on le partage. Les réseaux veulent des adresses entières : Vercel donne celle du site au moment de construire. */
+const preview = (): Plugin => ({
+  name: 'apercu',
+  transformIndexHtml() {
+    const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    if (!host) return;
+    const site = `https://${host}/`;
+    const tag = (property: string, content: string) => ({ tag: 'meta', attrs: { property, content }, injectTo: 'head' as const });
+    return [
+      tag('og:type', 'website'),
+      tag('og:locale', 'fr_FR'),
+      tag('og:url', site),
+      tag('og:title', 'Sous la glace, c’est déjà Noël'),
+      tag('og:description', 'Au milieu d’un lac gelé, un sapin est éteint. Dans la glace, son reflet est déjà allumé.'),
+      tag('og:image', `${site}partage.jpg`),
+      tag('og:image:width', '1200'),
+      tag('og:image:height', '630'),
+      tag('og:image:alt', 'Un sapin éteint au milieu d’un lac gelé, la nuit. Dans la glace, son reflet est allumé.'),
+      { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' }, injectTo: 'head' as const },
+    ];
+  },
+});
+
 export default defineConfig({
   root: import.meta.dirname,
   cacheDir: '.tmp/vite',
-  plugins: [shots(), wishes()],
+  plugins: [shots(), wishes(), preview()],
   build: { target: 'es2022', assetsInlineLimit: 0 },
   server: { watch: { ignored: ['**/.tmp/**', '**/sources/**', '**/tools/**', '**/api/**', '**/lib/**', '**/tests/**'] } },
 });
