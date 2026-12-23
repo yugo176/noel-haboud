@@ -96,7 +96,7 @@ void main(){
   float powder=uSnow*smoothstep(.35,.95,sky*1.15+.5*fract(rn*7.31+P.x*9.)-.25)*smoothstep(.0,.6,N_.y+.35)*.5;
   float white=clamp(max(frost*(.05+.36*fract(rn*5.7)*fract(rn*5.7)),powder*.8),0.,.5); vec3 leaf=alb;
   alb=mix(alb,vec3(.60,.66,.74),white);
-  float sh=uMir<0.?.22:moonVis(P+T_*.004,uJ2);
+  float sh=uMir<0.&&uThrough<.5?.22:moonVis(P+T_*.004,uJ2);
   float tl=dot(T_,uMoonL),sn=sqrt(max(0.,1.-tl*tl)); float m=max(0.,(dot(N,uMoonL)+.35)/1.35);
   float back=pow(max(0.,dot(-V,uMoonL)),2.)*(1.-white);
   vec3 S=alb*(uAmb*(.42+.58*N.y*.5+.29)*(.10+1.05*sky)+uMoonC*sh*(m*m*.95*(.35+.65*sn)+back*.75));
@@ -104,7 +104,7 @@ void main(){
   vec4 L=warmAt(P); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3));
   vec3 galb=mix(leaf*vec3(1.2,1.52,.95),alb,.4*white); // le givre éteint le vert : la lumière chaude le traverse
   vG=galb*uWarm*toneAt(P)*L.x*(.25+.75*nl)*uK*(.30+.70*see);
-  if(uMir<0.) vG*=vec3(1.75,1.45,1.3)*(.35+.65*smoothstep(.05,.45,see));
+  if(uMir<0.) vG*=mix(vec3(1.),vec3(1.75,1.45,1.3)*(.35+.65*smoothstep(.05,.45,see)),below());
   vS=S; gl_Position=place(P);
 }`;
 
@@ -114,12 +114,10 @@ const DEPTH_VERTEX = /* glsl */ `${SHAPE} void main(){ needle(uEye); gl_Position
 
 export function needleMaterials(tree: TreeFile) {
   const shape = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size }, uLong: { value: 1 }, uCull: { value: -9 } };
-  const uSnow = { value: 1 };
   const params = { side: T.DoubleSide };
   return {
-    uSnow,
-    main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uCull: { value: -9 }, uSnow }, params }),
-    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uCull: { value: -9 }, uSnow: { value: 0 } }, mirror: true, params }),
+    main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uCull: { value: -9 } }, params }),
+    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uCull: { value: -9 } }, mirror: true, params }),
     thick: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 2.4 }, uSnow: { value: 1 } }, params }),
     depth: material({ vertex: DEPTH_VERTEX, fragment: 'void main(){ oS=vec4(1.); oG=vec4(1.); }', uniforms: { ...shape, uFat: { value: 1 } }, params }),
   };

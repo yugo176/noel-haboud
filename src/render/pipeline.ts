@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { NOISE, SPIRAL } from './glsl';
-import { FULL, U } from './shared';
+import { FAR, FULL, U } from './shared';
 
 const HF = { type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter } as const;
 const pass = (fragmentShader: string, uniforms: Record<string, T.IUniform>, vertexShader = FULL) =>
@@ -53,7 +53,7 @@ uniform vec3 uRay0,uRayX,uRayY,uCam,uTint; uniform float uFront,uSpark; uniform 
 vec3 onAxis(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; vec2 f=normalize(uCam.xz); return uCam-d*dot(uCam.xz,f)/min(dot(d.xz,f),-1e-3); }
 vec3 lit(vec4 g,vec2 u){ float k=clamp(g.a/max(dot(g.rgb,vec3(.3,.6,.1)),1e-4),0.,1.); // part venue du reflet
   // Une fois le vrai sapin allumé, son reflet passe au second plan.
-  float calm=mix(1.,${CALM},smoothstep(.5,3.,uFront)); if(uFront>8.&&uBelow.y>8.) return g.rgb*uTint*mix(1.,calm,k); vec3 A=onAxis(u); float h=A.y,w=twist(A,uCam),m=dot(g.rgb,vec3(.3,.6,.1));
+  float calm=mix(1.,${CALM},smoothstep(.5,3.,uFront)); if(uFront>8.&&uBelow.y>8.) return g.rgb*uTint*mix(1.,calm,k); if(uFront>8.&&uBelow.y<0.) return g.rgb*uTint*(1.-k); vec3 A=onAxis(u); float h=A.y,w=twist(A,uCam),m=dot(g.rgb,vec3(.3,.6,.1));
   // Là où la lumière est faible, dans la brume autour du sapin, le front se fond : on ne doit pas voir passer une ligne.
   float soft=mix(.42,.06,smoothstep(.02,.14,m)),n=.05*sin(u.x*61.)*sin(h*23.)-w,up=smoothstep(uFront+soft,uFront-soft,h+n);
   float x=(h+n-uFront+.05)*11.,edge=exp(-x*x)*uSpark*smoothstep(.02,.25,m); float dn=smoothstep(uBelow.x-.06,uBelow.x+.06,-h+n)*smoothstep(uBelow.y+soft,uBelow.y-soft,-h+n);
@@ -146,6 +146,12 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
     { a: tex(), b: tex(), uOut: { value: new T.Vector2() } },
   );
 
+  /** Le monde se retourne : la lumière venue d'en dessous vient maintenant d'en haut, et l'inverse. */
+  private over = pass(
+    'layout(location=0) out vec4 oS; layout(location=1) out vec4 oG; uniform sampler2D a,b; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); oS=texelFetch(a,p,0); oG=texelFetch(b,p,0); oG.a=max(0.,dot(oG.rgb,vec3(.3,.6,.1))-oG.a); }',
+    { a: tex(), b: tex() },
+  );
+
   /** Remonte le halo d'un étage, en l'ajoutant à celui du dessus. */
   private rise = (() => {
     const m = pass('out vec4 o; uniform sampler2D a; uniform vec2 uPix; uniform float k; void main(){ vec2 u=gl_FragCoord.xy*uPix,p=.75/vec2(textureSize(a,0)); o=vec4((texture(a,u+p).rgb+texture(a,u-p).rgb+texture(a,u+vec2(p.x,-p.y)).rgb+texture(a,u+vec2(-p.x,p.y)).rgb)*.25*k,1.); }', { a: tex(), uPix: { value: new T.Vector2() }, k: { value: 1 } });
@@ -155,12 +161,12 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
 
   readonly composite = pass(
     /* glsl */ `
-out vec4 o; uniform sampler2D a,b,q0,dz; uniform float t,E,uGlow,uStill,uMist; uniform vec2 uNight; uniform vec2 uOut; ${NOISE}${LIT}
+out vec4 o; uniform sampler2D a,b,q0,dz; uniform float t,E,uGlow,uStill,uMist,uSide,uOpen,uFar; uniform vec2 uNight; uniform vec2 uOut; ${NOISE}${LIT}
 /** Brume au ras du lac, entre le sapin et la forêt : elle glisse lentement, même quand rien d'autre ne bouge. */
 vec3 mist(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; float A=dot(d.xz,d.xz),B=dot(uCam.xz,d.xz),C=dot(uCam.xz,uCam.xz); vec3 P=uCam+d*(sqrt(max(0.,B*B-A*(C-150.)))-B)/A;
   if(P.y<-1.5||P.y>2.4) return vec3(0.); float z=6./(120.-119.95*textureLod(dz,u,0.).r),free=smoothstep(1.1,2.4,z-sqrt(C)); if(free<=0.) return vec3(0.);
-  vec2 q=P.xz*.34+vec2(t*.034,P.y*.55-t*.011); float n=.62*n2(q)+.38*n2(q*2.7+vec2(-t*.05,3.)); float h=P.y<0.?exp(-P.y*P.y*4.):exp(-P.y*P.y*.75);
-  return vec3(.40,.66,1.20)*uMist*smoothstep(.34,.82,n)*h*free; }
+  vec2 q=P.xz*.34+vec2(t*.034,P.y*.55-t*.011); float n=.62*n2(q)+.38*n2(q*2.7+vec2(-t*.05,3.)); float h=exp(-P.y*P.y*(P.y<0.?mix(4.,.75,uOpen):.75));
+  return mix(vec3(.40,.66,1.20),vec3(.06,.17,.24),P.y<0.?uFar:uSide)*uMist*smoothstep(.34,.82,n)*h*free; }
 ${DEVELOP}
 void main(){
   vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb+mist(u); vec3 g=lit(texture(b,u),u);
@@ -172,7 +178,7 @@ void main(){
   col=develop(col,u,E);
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
-    { a: tex(), b: tex(), q0: tex(), dz: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uMist: { value: 0.05 }, uNight: { value: new T.Vector2(0.78, 0.76) }, uOut: { value: new T.Vector2() }, ...this.lit },
+    { a: tex(), b: tex(), q0: tex(), dz: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uMist: { value: 0.05 }, uSide: U.uSide, uOpen: U.uOpen, uFar: FAR.uWorld, uNight: { value: new T.Vector2(0.78, 0.76) }, uOut: { value: new T.Vector2() }, ...this.lit },
   );
 
   constructor(private r: T.WebGLRenderer) {
@@ -308,7 +314,9 @@ void main(){
     const back = this.clean.clone().invert();
     t.uRe!.value.multiplyMatrices(this.prevVP, back);
     const k = new T.Vector4(0, 1, 0, 0).applyMatrix4(back.transpose());
-    t.uPlane!.value.set(-k.x / k.z, -k.y / k.z, -k.w / k.z);
+    // Au ras de la glace, son plan n'est plus qu'une ligne : la profondeur du lointain suffit.
+    if (Math.abs(k.z) > 1e-6) t.uPlane!.value.set(-k.x / k.z, -k.y / k.z, -k.w / k.z);
+    else t.uPlane!.value.set(0, 0, 1);
     this.draw(this.taa, to);
     this.now = to;
     this.prevVP.copy(this.clean);
@@ -353,6 +361,18 @@ void main(){
     this.spots = [{ x: 0, y: 0, r: 1e5, keep: 3, left: 11 }];
     this.samples = Math.min(this.samples, 8);
     this.slice = 0;
+  }
+
+  /** On passe de l'autre côté de la glace : l'image accumulée reste juste, à condition de relire ses coordonnées à l'envers. */
+  turnOver() {
+    const pair = this.h[1]!.includes(this.now) ? this.h[1]! : this.h[0]!;
+    const to = pair[0] === this.now ? pair[1]! : pair[0]!;
+    this.over.uniforms.a!.value = this.now.textures[0];
+    this.over.uniforms.b!.value = this.now.textures[1];
+    this.draw(this.over, to);
+    this.now = to;
+    this.slice = 0;
+    this.prevVP.multiply(new T.Matrix4().makeScale(1, -1, 1));
   }
 
   /** Abandonne une passe commencée : la caméra vient de bouger. */

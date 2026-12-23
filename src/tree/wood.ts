@@ -37,15 +37,23 @@ export function ribbonGeometry(tree: TreeFile): T.BufferGeometry {
 
 /** Tronc : un vrai tube, avec l'écorce calculée dans le shader. */
 export function trunkGeometry(tree: TreeFile): T.BufferGeometry {
-  const sides = 14;
+  const sides = 28;
   const pos: number[] = [];
   const dir: number[] = [];
   const idx: number[] = [];
-  tree.trunk.forEach(([x, y, z, r], j) => {
+  // Le pied s'évase en racines : la neige le cache, mais on le voit de l'autre côté.
+  const [low, next] = [tree.trunk[0]!, tree.trunk[1]!];
+  const foot = [0, 0.012, 0.028, 0.05, 0.08, 0.12, 0.17].map((y): [number, number, number, number] => {
+    const k = (y - low[1]) / (next[1] - low[1]);
+    return [low[0] + (next[0] - low[0]) * k, y, low[2] + (next[2] - low[2]) * k, 0.047];
+  });
+  [...foot, ...tree.trunk.filter((t) => t[1] > 0.2)].forEach(([x, y, z, width], j) => {
     for (let s = 0; s <= sides; s++) {
       const a = (s / sides) * Math.PI * 2;
+      const flare = 0.034 * Math.exp(-Math.max(0, y) * 17);
+      const r = width + flare * (0.7 + 0.42 * Math.cos(a * 5 + 0.8) + 0.22 * Math.cos(a * 3 + 2));
       pos.push(x + Math.cos(a) * r, y, z + Math.sin(a) * r, 0);
-      dir.push(Math.cos(a), 0, Math.sin(a), 0.35);
+      dir.push(Math.cos(a), flare * 17, Math.sin(a), 0.35);
       if (j && s) {
         const o = j * (sides + 1) + s;
         idx.push(o - 1, o, o - sides - 2, o, o - sides - 1, o - sides - 2);
@@ -78,14 +86,15 @@ void main(){
   float cap=uSnow*smoothstep(.45,.75,N.y+.3*bark)*smoothstep(.25,.6,vSky)*(1.-uTube); alb=mix(alb,vec3(.6,.66,.74),cap);
   float sh=moonVis(vP+N*.004,uJ2),m=max(0.,dot(N,uMoonL));
   vec3 S=alb*(uAmb*(.6+.4*N.y)*(.10+.9*vSky)+uMoonC*m*sh);
-  vec4 L=warmAt(vP); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); vec3 G=alb*uWarm*toneAt(vP)*L.x*nl*uK*.8; if(uMir<0.){ S*=.4; G*=.3; }
+  vec4 L=warmAt(vP); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); vec3 G=alb*uWarm*toneAt(vP)*L.x*nl*uK*.8; if(uMir<0.){ S*=mix(1.,.4,below()); G*=mix(1.,.3,below()); }
+  // L'or posé sur la glace éclaire le pied du sapin vert, même à travers elle quand on la traverse.
+  float gold=uMir>0.?(uSide>.5?1.-.6*uOpen:0.):(uThrough<.5?.4*uOpen:0.); G+=alb*vec3(1.,.62,.26)*1.5*gold*exp(-max(vP.y,0.)*5.-dot(vP.xz,vP.xz)*1.2)*(.55+.45*bark)*mix(.35,1.,smoothstep(.0,.05,vP.y));
   put(S,G);
 }`;
 
 export function woodMaterials() {
-  const uSnow = { value: 1 };
   const params = { side: T.DoubleSide };
   const mk = (tube: number, mirror: boolean) =>
-    material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { uTube: { value: tube }, uSnow: mirror ? { value: 0 } : uSnow }, mirror, params });
-  return { uSnow, ribbon: mk(0, false), trunk: mk(1, false), ribbonMirror: mk(0, true), trunkMirror: mk(1, true) };
+    material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { uTube: { value: tube } }, mirror, params });
+  return { ribbon: mk(0, false), trunk: mk(1, false), ribbonMirror: mk(0, true), trunkMirror: mk(1, true) };
 }

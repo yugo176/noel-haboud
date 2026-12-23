@@ -29,7 +29,9 @@ export class Tree {
   /** Aiguilles allégées, montrées pendant un mouvement : le vrai sapin, puis son reflet. */
   private readonly quick: [T.Mesh, T.Mesh];
   private readonly calm: [T.Mesh, T.Mesh];
+  /** Sa neige, puis la même vue à travers la glace, depuis l'autre côté. */
   readonly snow: T.Mesh;
+  readonly frozen: T.Mesh;
   private readonly leaf: ReturnType<typeof needleMaterials>;
 
   static async load(url: string, options: TreeOptions, onProgress?: (part: number) => void) {
@@ -58,6 +60,7 @@ export class Tree {
 
     this.needles = mesh(gNeedles, leaf.main, 3);
     this.snow = mesh(gSnow, frost.main, 1);
+    this.frozen = mesh(gSnow, frost.mirror, 1);
     const few = mesh(gFew, leaf.mirror, 3);
     this.calm = [this.needles, few];
     this.quick = [mesh(lightNeedles(gNeedles, count), leaf.main, 3), mesh(lightNeedles(gFew, Math.min(options.mirrorNeedles, count)), leaf.mirror, 3)];
@@ -75,6 +78,7 @@ export class Tree {
       mesh(gWire, wood.ribbon, 4),
     );
     this.mirror.add(
+      this.frozen,
       mesh(balls.mirror, ball.mirror, 2),
       mesh(gStar, starMaterial(true, file.height + STAR_LIFT), 2),
       mesh(gBulb, bulbMaterial(true), 2),
@@ -83,6 +87,7 @@ export class Tree {
       this.quick[1],
     );
     this.detail(1);
+    this.turn(0);
     this.shadow.add(mesh(gNeedles, leaf.depth), mesh(gSnow, frost.depth));
     this.bare.add(mesh(gSnow, frost.main), mesh(gTrunk, wood.trunk), mesh(gFew, leaf.thick));
   }
@@ -103,6 +108,12 @@ export class Tree {
     // Le reflet n'a ni neige ni aiguilles serrées : on en garde plus loin derrière, sinon la nuit se voit à travers.
     this.leaf.mirror.uniforms.uCull!.value = light ? -0.5 : -9;
     this.leaf.mirror.uniforms.uFat!.value = light ? 3.9 : 3.1;
+  }
+
+  /** Côté lac, le sapin porte la neige ; de l'autre côté, il est vert, et c'est son double qui la porte. */
+  turn(side: number) {
+    this.snow.visible = !side;
+    this.frozen.visible = !!side;
   }
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */

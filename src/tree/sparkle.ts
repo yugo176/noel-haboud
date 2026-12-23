@@ -50,6 +50,7 @@ export class Sparkle {
         glslVersion: T.GLSL3,
         depthTest: false,
         depthWrite: false,
+        side: T.DoubleSide,
         transparent: true,
         // Mode écran : on ajoute de la lumière sans jamais brûler l'image.
         blending: T.CustomBlending,

@@ -104,7 +104,7 @@ export class Hang {
     });
     const c = pipe.composite.uniforms;
     const shared = { ...own, q0: c.q0!, E: c.E!, uGlow: c.uGlow!, uNight: c.uNight!, uOut: c.uOut!, uTint: c.uTint! };
-    const over = { transparent: true, depthTest: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
+    const over = { side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
     const head = /* glsl */ `uniform sampler2D uDepth; uniform vec4 uB,uC; uniform vec3 uShow,uWhen; uniform mat4 uVP; uniform float uPx;\n`;
 
     const ball = material({
@@ -178,7 +178,7 @@ void main(){ float a=vC.a*smoothstep(1.,.2,dot(q,q)); if(a<.004||textureLod(uDep
     plane.rotateX(-Math.PI / 2);
     const ring = material({
       uniforms: shared,
-      params: { ...over, side: T.DoubleSide, blendDst: T.OneMinusSrcColorFactor },
+      params: { ...over, blendDst: T.OneMinusSrcColorFactor },
       vertex: `in vec3 position; uniform vec3 uPath[4]; out vec2 q; out vec3 vP; void main(){ q=position.xz; vP=vec3(uPath[0].x,.004,uPath[0].z)+vec3(q.x,0.,q.y)*.75; vIce=1.; gl_Position=uVP*vec4(vP,1.); }`,
       fragment: /* glsl */ `in vec2 q; in vec3 vP; ${head}uniform vec2 uOut; uniform vec3 uTone; uniform sampler2D uIce; ${NOISE}
 void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(uDepth,gl_FragCoord.xy/uOut,0.).r<gl_FragCoord.z-2e-5) discard;

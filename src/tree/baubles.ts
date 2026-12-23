@@ -165,14 +165,16 @@ void ball(vec4 B,vec4 C,vec3 seed,vec3 P,vec3 D,vec3 l0,vec3 l1,vec3 l2,vec3 l3,
   float heat=smoothstep(.10,.60,(col.r-col.b)/max(col.r,.02)),gold=smoothstep(.15,.45,col.g); vec3 tint=mix(vec3(1.),mix(vec3(1.75,.92,.85),vec3(1.64,1.0,.66),gold),heat),amber=mix(vec3(1.),vec3(1.,1.16,1.1),gold*heat);
   vec3 spec=mix(col*amber,vec3(1.),.06+.80*F),cool=mix(col*tint,vec3(1.),.05+.80*F);
   float ml=max(0.,dot(R,uMoonL)); S=env*cool*1.7+cool*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*tint*(uAmb*(.5+.5*N.y)*.22+uMoonC*sh*max(0.,dot(N,uMoonL))*.12);
-  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,uMir<0.?60.:190.,sharp);
+  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,mix(190.,60.,below()),sharp);
   vec3 k=lamp(P,R,l0,e)*toneAt(l0)+lamp(P,R,l1,e)*toneAt(l1)+lamp(P,R,l2,e)*toneAt(l2)+lamp(P,R,l3,e)*toneAt(l3),tone=toneAt(P+N*.03);
   vec3 q=R*7.+seed*31.; vec3 c=fract(q)-.5; float far=smoothstep(.16,.02,length(c))*step(.72,h1(floor(q)))*inside; // guirlandes plus lointaines
   float seen=warmAt(P+R*.16).x*mix(.35,1.,inside);
-  G=col*amber*uWarm*tone*L.x*uK*(.10+.22*nl)*mix(1.,.40,sharp)+spec*vec3(1.,.74,.42)*(k*mix(.9,uMir<0.?1.85:5.8,sharp)+far*1.6*sharp*tone)+spec*vec3(1.,.55,.22)*tone*uK*mix(L.x*.10*(1.-.5*nv),seen*.30,sharp);
+  G=col*amber*uWarm*tone*L.x*uK*(.10+.22*nl)*mix(1.,.40,sharp)+spec*vec3(1.,.74,.42)*(k*mix(.9,mix(5.8,1.85,below()),sharp)+far*1.6*sharp*tone)+spec*vec3(1.,.55,.22)*tone*uK*mix(L.x*.10*(1.-.5*nv),seen*.30,sharp);
   float cap=snow*step(.35,fract(seed.x*91.7))*smoothstep(.80,.88,N.y+.16*(n3(P*55.)-.5)+.10*(n3(P*140.)-.5)+.05*fract(seed.z*57.)); // un peu de neige sur le dessus
   if(cap>0.){ vec3 a=vec3(.80,.85,.92); S=mix(S,a*(uAmb*.85+uMoonC*max(0.,dot(N,uMoonL))*sh*.8),cap); G=mix(G,vec3(.9,.8,.62)*uWarm*tone*L.x*nl*uK*.6,cap); }
-  vec3 w=R*9.; float d=smoothstep(.30,.02,length(fract(w)-.5))*step(.55,h1(floor(w))); U=uMir<0.?vec3(0.):spec*vec3(1.,.60,.27)*under(P,R)*(.20+1.5*d*sharp)*(1.-cap)*exp(-P.y*.35);
+  // De l'autre côté, son ventre reflète l'or posé sur la glace.
+  if(uSide>.5&&uMir>0.){ U=vec3(0.); if(R.y<-.02){ vec3 p=P-R*(P.y/R.y); float r2=dot(p.xz,p.xz); G+=spec*vec3(1.,.60,.24)*(.34*exp(-r2*1.1)+.07*exp(-r2*.30))*mix(.6,1.25,sharp)*(1.-uOpen); } return; }
+  vec3 w=R*9.; float d=smoothstep(.30,.02,length(fract(w)-.5))*step(.55,h1(floor(w))); U=uMir<0.?vec3(0.):spec*vec3(1.,.60,.27)*under(P,R)*(.20+1.5*d*sharp)*(1.-cap)*exp(-P.y*.35)*(1.-uOpen);
 }
 `;
 
@@ -180,7 +182,6 @@ export function baubleMaterials() {
   const mk = (mirror: boolean) =>
     material({
       mirror,
-      uniforms: { uSnow: { value: mirror ? 0 : 1 } },
       vertex: /* glsl */ `
 in vec2 aQ; in vec4 aB,aCol; in vec3 aL0,aL1,aL2,aL3;
 flat out vec4 vB,vCol; flat out vec3 l0,l1,l2,l3; out vec3 vP;

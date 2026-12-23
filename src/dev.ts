@@ -5,7 +5,7 @@ import { get, set } from './state';
 import type { Sound } from './audio/sound';
 import type { Stage } from './stage';
 
-type Look = Partial<Record<'angle' | 'zoom' | 'target' | 'tall' | 'wide' | 'height', number>> & { front?: number; depth?: number };
+type Look = Partial<Record<'angle' | 'zoom' | 'target' | 'tall' | 'wide' | 'height' | 'roll', number>> & { front?: number; depth?: number; side?: number; open?: number };
 
 /** Outils de mise au point, absents de la version publiée : captures et mesures depuis la console. */
 export function install(stage: Stage, sound: Sound) {
@@ -15,13 +15,15 @@ export function install(stage: Stage, sound: Sound) {
     await fetch(`/__shot?name=${name}`, { method: 'POST', body: blob });
     return name;
   };
-  const look = ({ front = 9, depth = 9, ...o }: Look, w: number, h: number) => {
+  const look = ({ side = 0, open = 0, front = 9, depth = side ? -0.25 : 9, ...o }: Look, w: number, h: number) => {
     stage.auto = false;
     stage.size = [w, h];
     const k = Math.min(innerWidth / w, innerHeight / h);
     canvas.style.width = `${w * k}px`;
     canvas.style.height = `${h * k}px`;
-    Object.assign(orbit, { zoom: 1, angle: -0.45, ...FRAMES.tree, ...o });
+    stage.turnOver(side, open);
+    stage.story.side = side;
+    Object.assign(orbit, { zoom: 1, angle: -0.45, roll: 0, ...FRAMES.tree, ...o });
     Object.assign(orbit, { wantZoom: orbit.zoom, path: null });
     pipe.lit.uFront.value = front;
     pipe.lit.uBelow.value.set(-9, depth);

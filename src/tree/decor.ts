@@ -24,13 +24,13 @@ export function bulbMaterial(mirror: boolean) {
     mirror,
     vertex: /* glsl */ `
 in vec2 aQ; in vec3 aC; uniform float uPx,uMix; uniform vec3 uTones[5]; out vec2 q; out float vF; flat out vec3 vT;
-void main(){ q=aQ; vT=uMix>0.?uTones[gl_InstanceID%5]:vec3(0.); float d=length(uEye-aC); float r=uMir<0.?.0125:.0088, rp=max(r,uPx*d*1.15); vF=r*r/(rp*rp);
+void main(){ q=aQ; vT=uMix>0.?uTones[gl_InstanceID%5]:vec3(0.); float d=length(uEye-aC); float r=mix(.0088,.0125,below()), rp=max(r,uPx*d*1.15); vF=r*r/(rp*rp);
   vec3 V=(uEye-aC)/d, X=normalize(cross(vec3(0,1,0),V)), Y=cross(V,X); gl_Position=place(aC+(X*aQ.x+Y*aQ.y)*rp+V*.006); }`,
     fragment: /* glsl */ `
 in vec2 q; in float vF; flat in vec3 vT; uniform vec3 uWarm;
-void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.56,.22),uMir<0.?vec3(1.,.66,.32):vec3(1.,.80,.52),smoothstep(.8,.0,r));
+void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.56,.22),mix(vec3(1.,.80,.52),vec3(1.,.66,.32),below()),smoothstep(.8,.0,r));
   if(vT.x>0.) c=uWarm*vT*mix(.9,.62,smoothstep(.8,.0,r))+vec3(.34)*smoothstep(.7,.0,r);
-  put(vec3(.012,.013,.016),c*(uMir<0.?1.1:3.4)*vF*(1.25-.6*r)); }`,
+  put(vec3(.012,.013,.016),c*mix(3.4,1.1,below())*vF*(1.25-.6*r)); }`,
   });
 }
 

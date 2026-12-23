@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { LIGHT, NOISE } from '../render/glsl';
-import { material, mesh } from '../render/shared';
+import { FAR, material, mesh } from '../render/shared';
 import { SNOW_LIGHT } from '../tree/snow';
 import { ground } from './ground';
 import type { Layer } from './panorama';
@@ -9,12 +9,35 @@ const ICE = 29; // taille de l'image de la glace, en mètres
 /** Tourne le dessin de la glace : à l'ouverture, une fissure part du reflet et le coin du titre reste sombre. */
 const TURN = 'vec2 turned(vec2 p){ return vec2(-.866*p.x-.5*p.y,-.866*p.y+.5*p.x); }\n';
 
+/** Ce qui change d'un monde à l'autre : la couleur des lointains, et le ciel. */
 const SKY = /* glsl */ `
 const vec3 HAZE=vec3(.030,.052,.108);
-vec3 skyAt(vec3 d){
-  float y=max(d.y,0.); vec3 c=mix(vec3(.027,.051,.108),vec3(.0030,.0074,.030),pow(smoothstep(-.02,.46,y),.72));
+/** La nuit de neige, sous la lune. */
+vec3 nightAt(vec3 d){ float y=max(d.y,0.); vec3 c=mix(vec3(.027,.051,.108),vec3(.0030,.0074,.030),pow(smoothstep(-.02,.46,y),.72));
   vec2 m=normalize(uMoonL.xz); float a=max(0.,dot(normalize(d.xz+1e-5),m)); c*=1.+.55*a*a*a*exp(-y*3.2);
   return mix(c,HAZE,.55*exp(-y*26.)); }
+/** L'autre côté : une nuit sans lune, plus profonde, à peine verte au ras de la forêt. */
+const vec3 DEEP=vec3(.0075,.0200,.0285);
+vec3 deepAt(vec3 d){ float y=max(d.y,0.); return mix(vec3(.0085,.0230,.0330),vec3(.0012,.0028,.0092),pow(smoothstep(-.02,.52,y),.55)); }
+`;
+
+/** Un champ d'étoiles : une par case de la voûte, quand le tirage le veut. */
+const STARS = /* glsl */ `
+vec3 stars(vec3 d,float cells,float rare,float wide){ vec3 q=d*cells,i=floor(q); float h=h1(i); if(h<rare) return vec3(0.);
+  vec3 f=q-i-.5+.5*(vec3(h1(i+3.),h1(i+7.),h1(i+11.))-.5); float m=(h-rare)/(1.-rare);
+  return mix(vec3(.55,.70,1.),vec3(1.,.86,.70),h1(i+19.))*smoothstep((.13+.10*m)*wide,.0,length(f))*(.06+.80*m*m*m); }
+`;
+
+/** Le ciel entier d'un monde, ou le passage de l'un à l'autre. */
+const HEAVEN = /* glsl */ `uniform highp sampler3D uGrain;
+/** La Voie lactée : une écharpe penchée, sa poussière sombre au milieu, et bien plus d'étoiles qu'ailleurs. */
+vec3 milky(vec3 d){ float b=dot(d,vec3(.69,.643,.33))-.10,n=texture(uGrain,d*.17).a,k=texture(uGrain,d*.43+.3).a,s=texture(uGrain,d*1.1+.6).a; b+=.34*(n-.5);
+  float band=exp(-b*b*13.),core=exp(-b*b*46.),rift=smoothstep(.40,.66,k*.62+s*.38+.10*core);
+  return (vec3(.0070,.0125,.0230)*band+vec3(.036,.032,.037)*core*(.35+1.3*s))*(1.-.80*rift*core)+stars(d,170.,.976,1.1)*1.5+stars(d,310.,mix(.982,.900,band*(1.-.7*rift)),1.7)*.55; }
+vec3 heaven(vec3 d,float w){ vec3 c=vec3(0.);
+  if(w<1.){ c=nightAt(d); if(d.y>.05) c+=stars(d,170.,.991,1.)*smoothstep(.07,.30,d.y); c*=1.-w; }
+  if(w>0.){ c+=w*deepAt(d); if(d.y>0.) c+=w*milky(d)*smoothstep(.015,.22,d.y); }
+  return c; }
 `;
 
 /**
@@ -111,11 +134,11 @@ function islandGeometry(): T.BufferGeometry {
 /** Brume éclairée par le sapin : le rayon passe plus ou moins près de lui. */
 const HALO = /* glsl */ `
 vec3 halo(vec3 o,vec3 d){ float t=max(0.,-dot(o.xz,d.xz)/max(dot(d.xz,d.xz),1e-5)); vec3 p=o+d*t; float R=.98*clamp(1.-p.y/2.75,0.,1.); float q=max(0.,length(p.xz)-R*.75)+max(0.,p.y-2.9)+max(0.,-p.y);
-  return vec3(1.,.50,.18)*(.060*exp(-q*3.4)+.012*exp(-q*1.05)); }
+  return mix(vec3(1.,.50,.18),vec3(.62,.38,.16),uWorld)*(.060*exp(-q*3.4)+.012*exp(-q*1.05)); }
 `;
 
 /** Brume posée sur le lac : elle mange les lointains. */
-const MIST = 'vec3 mist(vec3 S,float d){ return mix(S,vec3(.026,.046,.098),smoothstep(6.,17.,d)*.82); }\n';
+const MIST = 'vec3 mist(vec3 S,float d){ return mix(S,mix(vec3(.026,.046,.098),vec3(.0062,.0165,.0235),uWorld),smoothstep(6.,17.,d)*.82); }\n';
 
 /** Lueur d'ensemble du sapin sur ce qui l'entoure. */
 const POOL = /* glsl */ `
@@ -159,6 +182,14 @@ export class World {
   readonly ice = new T.Scene();
   /** Dessin du lac : fissures, neige et givre. */
   readonly pattern: T.Texture;
+  /** L'îlot de neige, puis son reflet. De l'autre côté, il n'y en a plus : le sapin pousse dans la glace. */
+  private islet: [T.Mesh, T.Mesh];
+
+  /** Change de côté. open : la glace s'efface, et l'on voit encore l'îlot de l'autre monde. */
+  turn(side: number, open: number) {
+    this.islet[0].visible = !side;
+    this.islet[1].visible = !side || open > 0;
+  }
 
   constructor(r: T.WebGLRenderer, layers: Layer[], iceSize: number) {
     this.pattern = bakeIce(r, iceSize);
@@ -170,23 +201,25 @@ export class World {
     // Ciel et étoiles, au fond de tout.
     const sky = material({
       params: { depthWrite: false },
+      uniforms: { uFar: FAR.uWorld },
       vertex: 'in vec3 position; uniform mat4 uIVP; out vec3 vD; void main(){ vIce=1.; vec4 p=uIVP*vec4(position.xy,1.,1.); vD=p.xyz/p.w-uEye; gl_Position=vec4(position.xy,1.,1.); }',
-      fragment: /* glsl */ `in vec3 vD; ${NOISE}${LIGHT}${SKY}${HALO}
-void main(){ vec3 d=normalize(vD); vec3 c=skyAt(d);
-  if(d.y>.05){ vec3 q=d*170.; vec3 i=floor(q); float h=h1(i); if(h>.991){ vec3 f=q-i-.5+.5*(vec3(h1(i+3.),h1(i+7.),h1(i+11.))-.5); float m=(h-.991)/.009; c+=mix(vec3(.55,.70,1.),vec3(1.,.86,.70),h1(i+19.))*smoothstep(.13+.10*m,.0,length(f))*(.06+.80*m*m*m)*smoothstep(.07,.30,d.y); } }
-  put(c,halo(uEye,d)*.55); }`,
+      fragment: /* glsl */ `in vec3 vD; uniform float uFar; ${NOISE}${LIGHT}${SKY}${STARS}${HEAVEN}${HALO}
+void main(){ vec3 d=normalize(vD);
+  // Au ras de la glace, ses bords passent trop près de l'œil pour être dessinés : c'est le ciel d'en dessous qu'on y voit.
+  if(d.y<0.&&uOpen>0.){ d.y=-d.y; put2(heaven(d,uFar),vec3(0.),halo(uEye,d)*.42); return; }
+  put(heaven(d,uWorld),halo(uEye,d)*mix(.55,.42,uWorld)); }`,
     });
     this.back.add(mesh(new T.PlaneGeometry(2, 2), sky, 0));
 
     const trees = (layer: Layer, mirror: boolean) =>
       material({
         mirror,
-        uniforms: { uT: { value: layer.texture }, uLod: { value: mirror ? 1.6 : 0 } },
+        uniforms: { uT: { value: layer.texture }, uLod: { value: mirror ? 1.6 : 0 }, ...(mirror ? FAR : {}) },
         params: { ...both, ...blend, depthWrite: !mirror }, // sa profondeur sert à retrouver l'image précédente en rotation
-        vertex: 'in vec3 position; in vec2 uv; out vec2 u; out vec3 vP; void main(){ u=uv; vP=position; vec3 p=position; if(uMir<0.) p.y*=1.+uJ2.x*75.; gl_Position=place(p); }',
-        fragment: /* glsl */ `in vec2 u; in vec3 vP; uniform sampler2D uT; uniform float uLod;
-void main(){ vec4 c=texture(uT,u,uLod); if(c.a<.004) discard; vec3 e=c.rgb/c.a; e*=e; vec3 d=vP-uEye; e=mix(e,vec3(.030,.052,.108),.55*exp(-abs(d.y)/length(d)*26.));
-  if(uMir<0.) e=vec3(.0016,.0042,.0090)+e*vIce*.80; oS=vec4(e*c.a,c.a); oG=vec4(0.); }`,
+        vertex: 'in vec3 position; in vec2 uv; out vec2 u; out vec3 vP; void main(){ u=uv; vP=position; vec3 p=position; if(uMir<0.) p.y*=1.+uJ2.x*75.*below(); gl_Position=place(p); }',
+        fragment: /* glsl */ `in vec2 u; in vec3 vP; uniform sampler2D uT; uniform float uLod; ${LIGHT}${SKY}
+void main(){ vec4 c=texture(uT,u,uLod*below()); if(c.a<.004) discard; vec3 e=c.rgb/c.a; e*=e; vec3 d=vP-uEye; e=mix(e*mix(vec3(1.),vec3(.10,.15,.13),uWorld),mix(HAZE,DEEP,uWorld),.55*exp(-abs(d.y)/length(d)*26.));
+  if(uMir<0.) e=mix(e,vec3(.0016,.0042,.0090)+e*vIce*.80,below()); oS=vec4(e*c.a,c.a); oG=vec4(0.); }`,
       });
     layers.forEach((layer, i) => {
       const g = ringGeometry(layer);
@@ -201,22 +234,24 @@ void main(){ vec4 c=texture(uT,u,uLod); if(c.a<.004) discard; vec3 e=c.rgb/c.a; 
         params: both,
         vertex: shape,
         fragment: /* glsl */ `in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}
-void main(){ float r=length(vP.xz),thin=smoothstep(-.004,.030,vP.y),a=smoothstep(.1,.9,thin+.5*(.6*n2(vP.xz*17.)+.4*n2(vP.xz*47.)-.5)); if(a<.02||a<dither()) discard; vec3 V=normalize(uEye-vP),N=snowBump(vP,normalize(vN),.8),S,G;
+void main(){ float r=length(vP.xz),thin=smoothstep(-.004,.030,vP.y),a=smoothstep(.1,.9,thin+.5*(.6*n2(vP.xz*17.)+.4*n2(vP.xz*47.)-.5)); if(uMir<0.) a*=uThrough>.5?uOpen:1.-uOpen; if(a<.02||a<dither()) discard; vec3 V=normalize(uEye-vP),N=snowBump(vP,normalize(vN),.8),S,G;
   float sky=mix(.16,.95,smoothstep(.15,1.25,r)); vec3 P=vP+N*.005; vec2 j=uJ2*11.,k=vec2(-j.y,j.x)+.006; float sh=.25*(moonVis(P,j)+moonVis(P,-j)+moonVis(P,k)+moonVis(P,-k)); snowLit(vP,N,sky,sh,V,S,G);
   float up=smoothstep(.03,.14,vP.y); S*=mix(.28,.42,up)*mix(.62,1.,smoothstep(.45,1.35,r)); G=G*1.2*up+pool(vP)*mix(1.,1.2+.5*N.y,up);
   // Sous la glace, c'est la neige du sapin allumé : dorée près du tronc, presque éteinte au bord.
-  if(uMir<0.) put(S*.40,G*vec3(1.,.80,.50)*mix(.34,.0,smoothstep(.40,1.15,r))); else put2(S,G,glint(vP)); }`,
+  if(uThrough>.5) put2(S,vec3(0.),G); else if(uMir<0.) put(S*.40,G*vec3(1.,.80,.50)*mix(.34,.0,smoothstep(.40,1.15,r))); else put2(S,G,glint(vP)); }`,
       });
     const bank = (mirror: boolean) => material({
       mirror,
       params: both,
+      uniforms: mirror ? FAR : {},
       vertex: shape,
       fragment: /* glsl */ `in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}${SNOW_LIGHT}${MIST}
-void main(){ vec3 V=normalize(uEye-vP),N=snowBump(vP*vec3(.10,.2,.10),normalize(vN),.34),S,G; snowLit(vP,N,.8,1.,V,S,G); S=mist(S*.44,length(uEye-vP)); oS=vec4(uMir<0.?vec3(.0016,.0042,.0090)+S*vIce*.80:S,1.); oG=vec4(0.); }`,
+void main(){ vec3 V=normalize(uEye-vP),N=snowBump(vP*vec3(.10,.2,.10),normalize(vN),.34),S,G; snowLit(vP,N,.8,1.,V,S,G); S=mist(S*.44,length(uEye-vP))*mix(1.,.50,uWorld); oS=vec4(uMir<0.?mix(S,vec3(.0016,.0042,.0090)+S*vIce*.80,below()):S,1.); oG=vec4(0.); }`,
     });
     const shore = shoreGeometry();
-    this.back.add(mesh(island, snow(false), -2), mesh(shore, bank(false), -1));
-    this.under.add(mesh(island, snow(true), 4), mesh(shore, bank(true), 3));
+    this.islet = [mesh(island, snow(false), -2), mesh(island, snow(true), 4)];
+    this.back.add(this.islet[0], mesh(shore, bank(false), -1));
+    this.under.add(this.islet[1], mesh(shore, bank(true), 3));
 
     // La glace elle-même : sombre, elle rend le ciel d'autant mieux qu'on la regarde de biais.
     const disc = new T.CircleGeometry(15.8, 96);
@@ -224,10 +259,14 @@ void main(){ vec3 V=normalize(uEye-vP),N=snowBump(vP*vec3(.10,.2,.10),normalize(
     const plane = 'in vec3 position; out vec3 vP; void main(){ vP=position; gl_Position=place(position); }';
     const water = material({
       params: { depthWrite: false },
+      uniforms: { uWorld: FAR.uWorld },
       vertex: plane,
-      fragment: /* glsl */ `in vec3 vP; ${LIGHT}${SKY}${HALO}
-void main(){ vec3 D=normalize(vP-uEye); vec3 R=vec3(D.x,-D.y,D.z); float F=1.-clamp(R.y,0.,1.); F=.04+.96*F*F*F*F*F;
-  vec3 h=halo(vP,R); put2((vec3(.0016,.0042,.0090)+skyAt(R)*F*.80)*(1.-min(.45,h.r*9.)),vec3(0.),h*(.8+1.2*F)); }`,
+      fragment: /* glsl */ `in vec3 vP; ${NOISE}${LIGHT}${SKY}${STARS}${HEAVEN}${HALO}
+void main(){ vec3 D=normalize(vP-uEye); vec3 R=vec3(D.x,-D.y,D.z); float F=1.-clamp(R.y,0.,1.); F=.04+.96*F*F*F*F*F; vec3 h=halo(vP,R),c;
+  if(uSide>.5) c=vec3(.0010,.0034,.0056)+deepAt(R)*F*.85+stars(R,170.,.982,1.6)*max(F,.22)*.55*smoothstep(.02,.25,R.y);
+  else c=(vec3(.0016,.0042,.0090)+nightAt(R)*F*.80)*(1.-min(.45,h.r*9.));
+  if(uOpen>0.) c=mix(c,heaven(R,uWorld),uOpen);
+  if(uSide>.5) put2(c,h*(.35+.9*F)*(1.-uOpen),vec3(0.)); else put2(c,vec3(0.),h*mix(.8+1.2*F,.42,uOpen)); }`,
     });
     this.under.add(mesh(disc, water, 0));
 
@@ -236,8 +275,12 @@ void main(){ vec3 D=normalize(vP-uEye); vec3 R=vec3(D.x,-D.y,D.z); float F=1.-cl
       uniforms: ice,
       vertex: plane,
       fragment: /* glsl */ `in vec3 vP; uniform sampler2D uIce; ${NOISE}${LIGHT}${SNOW_LIGHT}${POOL}${MIST}
-void main(){ float a=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5).b; if(a<.02||a<dither()) discard; vec3 V=uEye-vP; float dist=length(V); V/=dist; vec3 S,G;
-  snowLit(vP,snowBump(vP,vec3(0,1,0),.55),.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G); put2(mist(S*.34,dist),pool(vP),glint(vP)); }`,
+void main(){ float a=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5).b; if(uSide>.5) a*=mix(.94,.42,smoothstep(.5,1.9,length(vP.xz))); a*=1.-uOpen; if(a<.02||a<dither()) discard; vec3 V=uEye-vP; float dist=length(V); V/=dist; vec3 S,G;
+  snowLit(vP,snowBump(vP,vec3(0,1,0),.55),.85,moonVis(vP+vec3(0,.004,0),uJ2),V,S,G);
+  // De l'autre côté, cette neige est sous la glace.
+  if(uSide>.5){ float r2=dot(vP.xz,vP.xz),n=.55*n2(vP.xz*3.1)+.30*n2(vP.xz*9.7)+.15*n2(vP.xz*31.); vec4 b=texture(uIce,vP.xz/${ICE.toFixed(1)}+.5); float vein=1.-smoothstep(.0,.16,min(b.r,b.g*1.5));
+    float shade=smoothstep(.05,.21,sqrt(r2)+.05*(n-.5)); n=smoothstep(.22,.78,n);
+    put2(mist(vec3(.008,.021,.032)*(.5+n),dist)*(.4+.6*shade),vec3(1.,.56,.19)*(.36*exp(-r2*2.0)+.075*exp(-r2*.60))*(.45+.75*n+1.2*vein)*(.10+.90*shade),vec3(0.)); } else put2(mist(S*.34,dist),pool(vP),glint(vP)); }`,
     });
     // Givre et fissures : un voile, le reflet continue de briller à travers.
     const frost = material({
@@ -253,10 +296,12 @@ void main(){ vec2 uv=vP.xz/${ICE.toFixed(1)}+.5; vec4 b=texture(uIce,uv); vec3 V
   float near=min(1.,halo(vP,vec3(-V.x,V.y,-V.z)).r*15.);
   // De près, le givre se résout en fines aiguilles couchées dans deux sens ; devant le reflet, il s'efface.
   float grit=.5; if(dist<8.&&b.a>.01){ vec2 q=vP.xz; float side=smoothstep(.36,.64,n2(q*11.)); grit=.42*mix(n2(vec2(dot(q,vec2(.80,.60))*57.,dot(q,vec2(-.60,.80))*230.)),n2(vec2(dot(q,vec2(.34,-.94))*57.+7.,dot(q,vec2(.94,.34))*230.)),side)+.58*n2(q*96.+3.*n2(q*31.)); }
-  float fog=b.a*.30*mix(1.,.50+.95*smoothstep(.20,.86,grit),smoothstep(8.,3.,dist))*smoothstep(.8,2.6,dist)*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog); if(a<.004) discard;
+  float fog=b.a*.30*mix(1.,.50+.95*smoothstep(.20,.86,grit),smoothstep(8.,3.,dist))*smoothstep(.8,2.6,dist)*(1.-.72*near),a=min(.985,max(k,deep*.24)+fog)*(1.-uOpen); if(a<.004) discard;
   float sh=moonVis(vP+vec3(0,.004,0),uJ2); vec3 S=vec3(.80,.85,.92)*(uAmb*.93+uMoonC*.36*sh+uMoonC*vec3(.05,.09,.16)*(.35+.65*sh))*.42;
   // Devant le reflet allumé, fissures et givre prennent sa lumière.
-  vec3 up=vec3(1.,.52,.16)*(k*1.35+deep*.16+fog*.45)*near*near*.62; S*=1.-.80*near;
+  vec3 up=vec3(1.,.52,.16)*(k*1.35+deep*.16+fog*.45)*near*near*.62*(1.-uOpen); S*=1.-.80*near;
+  // De l'autre côté, c'est le pied du sapin qui éclaire les fissures : l'or y court et s'éteint au large.
+  if(uSide>.5){ float r2=dot(vP.xz,vP.xz); oS=vec4(mist(S*.55,dist)*a,a); oG=vec4(vec3(1.,.56,.19)*(k*1.9+deep*.30+fog*.55)*(.42*exp(-r2*.30)+.07*exp(-r2*.045))*(1.-uOpen),0.); return; }
   oS=vec4(mist(S,dist)*a,a); oG=vec4(pool(vP)*.55*a+up,dot(up,LUM)); }`,
     });
     this.ice.add(mesh(disc, drift, 0), mesh(disc, frost, 1));

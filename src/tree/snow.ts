@@ -59,6 +59,8 @@ export function snowMaterials(tree: TreeFile) {
   const uniforms = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size } };
   return {
     main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms, params: { side: T.FrontSide } }),
+    // Vue à travers la glace, depuis l'autre côté.
+    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms, mirror: true, params: { side: T.DoubleSide } }),
     depth: material({
       vertex: 'in vec4 aPos; uniform vec3 uLo; uniform float uSize; void main(){ gl_Position=place(uLo+aPos.xyz*uSize); }',
       fragment: 'void main(){ oS=vec4(1.); oG=vec4(1.); }',

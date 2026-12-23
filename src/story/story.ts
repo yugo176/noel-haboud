@@ -26,13 +26,26 @@ export class Story {
   /** Fissure : longueur et éclat. */
   grow = 0;
   gold = 0;
+  /** De quel côté de la glace on est, et part de la traversée accomplie. */
+  side = 0;
+  turn = 0;
+  /** Transparence de la glace pendant qu'on la traverse, et noir quand on passe sans demi-tour. */
+  open = 0;
+  veil = 0;
   /** Temps de la montée tel qu'on l'entend, ou rien si la musique se tait. */
   clock: () => number | null = () => null;
   /** Changement de couleurs : la lumière redescend sous la glace, on rhabille le sapin dans le noir, elle remonte. */
   private dip: { t: number; from: number; swap: (() => void) | null } | null = null;
+  /** La traversée : la lumière passe d'un sapin à l'autre à travers la glace, et le monde fait un demi-tour. */
+  private trip: { t: number; back: boolean; calm: boolean } | null = null;
   private held = false;
   private t = 0;
   private idle = 0;
+
+  /** Est-on en train de revenir vers la neige ? */
+  get back() {
+    return !!this.trip?.back;
+  }
 
   /** Peut-on (re)jouer l'allumage ? Oui à l'ouverture, ou s'il s'est joué sans personne. */
   get ready() {
@@ -78,9 +91,77 @@ export class Story {
     set('phase', 'allume');
   }
 
+  /** Part de l'autre côté de la glace, ou en revient. calm : sans demi-tour, pour qui ne supporte pas les mouvements. */
+  leave(calm = false) {
+    if (this.trip || get('phase') !== 'allume') return;
+    this.dip?.swap?.();
+    this.dip = null;
+    this.trip = { t: 0, back: this.side === 1, calm };
+    this.turn = 0;
+    set('seul', false);
+    set('passage', true);
+  }
+
+  /** Avance la traversée. */
+  private voyage(dt: number) {
+    const trip = this.trip!;
+    const { back, calm } = trip;
+    const t = (trip.t += dt);
+    if (calm) return this.fade(t, back);
+    const k = clamp((t - (back ? 0.1 : 0.5)) / 3.8);
+    this.turn = k * k * k * (k * (k * 6 - 15) + 10);
+    this.open = ease(clamp((Math.min(this.turn, 1 - this.turn) - 0.07) / 0.37));
+    if (this.turn >= 0.5) this.side = back ? 0 : 1;
+    let done = k >= 1;
+    this.spark = this.flash = 0;
+    if (this.side) {
+      // Le sapin vert est allumé ; sous la glace, l'autre dort dans la neige.
+      this.front = 9;
+      this.depth = -0.25;
+      if (!back) this.flash = clamp((k - 0.92) / 0.08);
+    } else if (!back) {
+      // La lumière quitte le sapin enneigé et descend dans son reflet.
+      const down = clamp(t / 1.05);
+      this.front = down < 1 ? lerp(TOP + 0.1, -0.2, down ** 1.7) : -1;
+      this.spark = down < 1 ? 0.5 * (1 - down) : 0;
+      this.depth = 9;
+    } else {
+      // De retour : elle remonte dans la neige, comme la première fois.
+      const up = clamp((t - 2.5) / 1.9);
+      this.front = up > 0 ? -0.2 + (TOP + 0.35) * (0.5 * ease(up) + 0.5 * (1 - (1 - up) ** 2)) : -1;
+      this.spark = 0.8 * clamp(up * 6) * (1 - up * up);
+      this.flash = clamp(up * 5 - 4);
+      this.depth = 9;
+      done = up >= 1;
+    }
+    // Les flocons tombent, s'arrêtent dans l'épaisseur de la glace ; de l'autre côté, la poussière d'or monte.
+    this.snow = (this.side ? -0.55 : 1) * Math.abs(Math.cos(Math.PI * this.turn));
+    if (done) this.arrive();
+  }
+
+  /** La même traversée pour qui ne supporte pas les mouvements : la page s'éteint, puis se rallume de l'autre côté. */
+  private fade(t: number, back: boolean) {
+    this.veil = t < 0.75 ? ease(clamp(t / 0.6)) : 1 - ease(clamp((t - 0.75) / 0.9));
+    this.spark = this.flash = 0;
+    if (t < 0.7) return;
+    this.turn = 1;
+    this.side = back ? 0 : 1;
+    this.front = 9;
+    this.depth = back ? 9 : -0.25;
+    if (t > 1.7) this.arrive();
+  }
+
+  /** On est passé. */
+  private arrive() {
+    this.trip = null;
+    this.turn = this.open = this.veil = this.t = 0;
+    if (!this.side) this.front = 9;
+    set('passage', false);
+  }
+
   /** Change les couleurs du sapin. Il est allumé : la lumière va les chercher sous la glace. */
   change(swap: () => void) {
-    if (get('phase') !== 'allume' || get('dessous') || get('passage')) return swap();
+    if (get('phase') !== 'allume' || this.trip) return swap();
     if (this.dip?.swap) this.dip.swap = swap;
     else this.dip = { t: 0, from: Math.min(this.front, TOP + 0.1), swap };
   }
@@ -104,11 +185,12 @@ export class Story {
       this.front = -0.2 + (TOP + 0.35) * (0.5 * ease(k) + 0.5 * (1 - (1 - k) ** 2));
       this.spark = 0.8 * clamp(k * 6) * (1 - k * k);
     }
-    this.depth = this.front;
+    this.depth = this.side ? -0.25 : this.front;
     this.flash = clamp(d.t * 5 - 4) * (d.swap ? 0 : 1);
     if (d.swap || d.t < 1) return;
     this.dip = null;
-    this.front = this.depth = 9;
+    this.front = 9;
+    if (!this.side) this.depth = 9;
     this.t = 0;
   }
 
@@ -191,10 +273,12 @@ export class Story {
         this.front = this.depth = 9;
         this.begin('allume');
       }
+    } else if (phase === 'allume' && this.trip) {
+      this.voyage(dt);
     } else if (phase === 'allume' && this.dip) {
       this.recolor(dt);
     } else if (phase === 'allume') {
-      this.snow = 1;
+      this.snow = this.side ? -0.55 : 1;
       this.spark = 0;
       this.flash = Math.exp(-this.t * 0.9) * 0.999;
       if (this.flash < 0.004) this.flash = 0;
@@ -203,7 +287,7 @@ export class Story {
       this.gold = this.grow > 0 ? 0.3 + 0.5 * Math.exp(-this.t * 0.7) : 0;
     }
     if (phase !== 'allume') this.dip = null;
-    if (phase !== 'allume' || this.dip) this.since = 0;
+    if (phase !== 'allume' || this.dip || this.trip) this.since = 0;
     return before !== [this.front, this.depth, this.spark, this.flash].join();
   }
 }

@@ -23,8 +23,13 @@ precision highp float;
 precision highp int;
 uniform mat4 uVP;
 uniform vec3 uEye;      // œil, déjà retourné pour le reflet
-uniform float uMir;     // 1 : le vrai monde ; -1 : sous la glace
+uniform float uMir;     // 1 : au-dessus de la glace ; -1 : en dessous
+uniform float uThrough; // 0 : la glace réfléchit ; 1 : on voit l'autre monde au travers
+uniform float uSide;    // 0 : côté lac ; 1 : l'autre côté
+uniform float uOpen;    // pendant la traversée, la glace s'efface : on voit l'autre monde tel qu'il est
 uniform vec2 uJ2;       // petit décalage tiré à chaque passe, pour les flous
+/** Part de reflet : 0 au-dessus de la glace, 1 en dessous. */
+float below(){ return uMir<0.?1.-uOpen:0.; }
 vec3 octD(vec2 e){ vec3 v=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y);
   if(v.y<0.) v.xz=(1.-abs(v.zx))*vec2(v.x<0.?-1.:1.,v.z<0.?-1.:1.); return normalize(v); }
 out float vIce;
@@ -32,10 +37,10 @@ invariant gl_Position;
 /** Place un point du monde à l'écran. Sous la glace, l'image ondule et s'étire vers le bas, de plus en plus avec la hauteur. */
 vec4 place(vec3 w){
   vIce=1.;
-  if(uMir<0.){ float h=max(w.y,0.);
+  if(uMir<0.){ float h=max(w.y,0.),k=below();
     // Plus on regarde la glace de biais, mieux elle réfléchit.
-    vec3 d=vec3(uEye.x-w.x,-uEye.y+w.y,uEye.z-w.z); vIce=.04+.96*pow(1.-clamp(d.y/length(d),0.,1.),5.);
-    w.x+=.005*sin(w.y*23.)*h; w.xz+=uJ2*1.7*h; w.y*=1.+uJ2.y*abs(uJ2.y)*5400.; }
+    vec3 d=vec3(uEye.x-w.x,-uEye.y+w.y,uEye.z-w.z); vIce=mix(1.,uThrough>.5?exp(-h*.40):.04+.96*pow(1.-clamp(d.y/length(d),0.,1.),5.),k);
+    w.x+=.005*sin(w.y*23.)*h*k; w.xz+=uJ2*1.7*h*k; w.y*=1.+uJ2.y*abs(uJ2.y)*5400.*k; }
   return uVP*vec4(w.x,w.y*uMir,w.z,1.);
 }
 `;
@@ -52,7 +57,9 @@ const vec3 BLO=vec3(-1.5,-.1,-1.5), BSZ=vec3(3.,3.2,3.);
 float moonVis(vec3 P,vec2 j){ vec4 h=uM*vec4(P,1.); vec3 c=h.xyz*.5+.5;
   if(c.x<0.||c.x>1.||c.y<0.||c.y>1.) return 1.; return textureLod(uSh,c.xy+j,0.).r+.0016<min(c.z,1.)?0.:1.; }
 /** Lumière des ampoules. En bas, l'arbre est plus large et les ampoules plus espacées : on compense. */
-vec4 warmAt(vec3 P){ vec4 l=textureLod(uL,(P-BLO)/BSZ+uJ3,0.); return l*mix(1.75,.92,smoothstep(.0,1.7,P.y))*mix(1.,.80,smoothstep(1.8,2.6,P.y)); }
+vec4 warmAt(vec3 P){ vec4 l=textureLod(uL,(P-BLO)/BSZ+uJ3,0.)*mix(1.75,.92,smoothstep(.0,1.7,P.y))*mix(1.,.80,smoothstep(1.8,2.6,P.y));
+  // De l'autre côté, la glace dorée renvoie la lumière sous les branches basses.
+  if(uSide>.5&&uMir>0.){ float b=150.*(1.-uOpen)*exp(-max(P.y,0.)*2.9-dot(P.xz,P.xz)*.60); l+=vec4(b,0.,-b*.85,0.); } return l; }
 /** Couleur de cette lumière, comparée au blanc chaud. */
 vec3 toneAt(vec3 P){ return uMix>0.?textureLod(uHue,(P-BLO)/BSZ,0.).rgb*9.:vec3(1.); }
 `;
@@ -62,13 +69,15 @@ precision highp float;
 precision highp int;
 layout(location=0) out vec4 oS;   // lumière froide
 layout(location=1) out vec4 oG;   // lumière chaude, et sa part de reflet
-uniform float uMir;
+uniform float uMir,uThrough,uSide,uOpen;
+uniform float uWorld;            // le monde dessiné ici : 0, la nuit de neige ; 1, l'autre côté ; entre les deux, le passage de l'un à l'autre
 uniform vec2 uJ2;
 uniform vec3 uEye;
 in float vIce;
 const vec3 LUM=vec3(.3,.6,.1);
+float below(){ return uMir<0.?1.-uOpen:0.; }
 /** Écrit la lumière froide et la lumière chaude. Sous la glace, la chaude est marquée pour pouvoir s'allumer à part. */
-void put(vec3 cold,vec3 hot){ if(uMir<0.){ cold*=vIce*1.15; hot*=1.55+1.*vIce; } oS=vec4(cold,1.); oG=vec4(hot,uMir<0.?dot(hot,LUM):0.); }
+void put(vec3 cold,vec3 hot){ if(uMir<0.){ cold=mix(cold,uThrough>.5?mix(vec3(dot(cold,LUM)),cold,.52)*vec3(vIce*vIce,vIce*1.03,sqrt(vIce)*1.02):cold*vIce*1.15,below()); hot*=mix(1.,1.55+vIce,below()); } oS=vec4(cold,1.); oG=vec4(hot,uMir<0.?dot(hot,LUM):0.); }
 /** Surface éclairée à la fois par le vrai sapin et par la lueur qui vient d'en dessous. */
 void put2(vec3 cold,vec3 above,vec3 below){ oS=vec4(cold,1.); oG=vec4(above+below,dot(below,LUM)); }
 /** Bruit d'écran : transforme une transparence en points, que l'accumulation fond ensemble. */

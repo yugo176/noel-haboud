@@ -47,6 +47,14 @@ export const U = {
   uFrame: { value: 0 },
   uEye: { value: new T.Vector3() },
   uMir: { value: 1 },
+  uThrough: { value: 0 },
+  /** De quel côté de la glace on se tient : 0, le lac enneigé sous la lune ; 1, l'autre côté, sans neige ni lune. */
+  uSide: { value: 0 },
+  uWorld: { value: 0 },
+  /** Pendant la traversée, la glace s'efface : 1 quand l'œil est dans son épaisseur. */
+  uOpen: { value: 0 },
+  /** Neige sur le sapin. */
+  uSnow: { value: 1 },
   uJ2: { value: new T.Vector2() },
   uJ3: { value: new T.Vector3() },
   uGrain: { value: grain() },
@@ -67,11 +75,45 @@ export const U = {
   uTone: { value: new T.Vector3(1, 1, 1) },
 };
 
-/** Les mêmes, vues depuis l'autre côté de la glace. */
+/** Les mêmes, pour ce qui se trouve sous la glace. */
 export const M = {
   uMir: { value: -1 },
+  uThrough: { value: 0 },
+  uSnow: { value: 0 },
   uEye: { value: new T.Vector3() },
+  uMoonC: { value: U.uMoonC.value.clone() },
+  uAmb: { value: U.uAmb.value.clone() },
 };
+
+/** Le lointain vu dans la glace : ciel, forêt et berge. Au repos, c'est le reflet du monde où l'on est ; pendant la traversée, c'est l'autre. */
+export const FAR = {
+  uThrough: { value: 0 },
+  uWorld: { value: 0 },
+  uMoonC: { value: U.uMoonC.value.clone() },
+  uAmb: { value: U.uAmb.value.clone() },
+};
+
+/** Lune et lumière du ciel : la nuit de neige, puis l'autre côté. */
+const NIGHTS = [
+  { moon: U.uMoonC.value.clone(), sky: U.uAmb.value.clone() },
+  { moon: U.uMoonC.value.clone().multiplyScalar(0.14), sky: U.uAmb.value.clone().multiply(new T.Color(0.28, 0.45, 0.38)) },
+] as const;
+
+/** Change de côté : la neige et la lune restent dans l'un des deux mondes, celui que la glace garde sous nos pieds. */
+export function cross(side: number, open: number) {
+  U.uSide.value = U.uWorld.value = side;
+  U.uOpen.value = open;
+  U.uSnow.value = 1 - side;
+  M.uSnow.value = M.uThrough.value = side;
+  FAR.uWorld.value = side ? 1 - open : open;
+  const light = (to: Pick<typeof U, 'uMoonC' | 'uAmb'>, world: number) => {
+    to.uMoonC.value.lerpColors(NIGHTS[0].moon, NIGHTS[1].moon, world);
+    to.uAmb.value.lerpColors(NIGHTS[0].sky, NIGHTS[1].sky, world);
+  };
+  light(U, side);
+  light(M, side ? 0 : open);
+  light(FAR, FAR.uWorld.value);
+}
 
 interface Spec {
   vertex: string;
@@ -87,7 +129,7 @@ export function material({ vertex, fragment, uniforms = {}, mirror = false, para
     vertexShader: VERTEX_COMMON + vertex,
     fragmentShader: FRAGMENT_HEAD + fragment,
     uniforms: { ...U, ...(mirror ? M : {}), ...uniforms },
-    ...(mirror ? { side: T.DoubleSide } : {}),
+    side: T.DoubleSide, // de l'autre côté, l'image est en miroir : les faces se présentent à l'envers
     ...params,
   });
 }

@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
-import { M, U } from './render/shared';
+import { cross, M, U } from './render/shared';
 import { Flakes } from './scene/flakes';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
+import { WishStars } from './scene/wishStars';
 import { World } from './scene/world';
 import { get, on, set } from './state';
 import { Crack } from './story/crack';
@@ -45,6 +46,7 @@ export class Stage {
   readonly story = new Story();
   readonly crack = new Crack();
   readonly flakes = new Flakes(560);
+  readonly wishStars: WishStars;
   sparkle!: Sparkle;
   hang!: Hang;
   tree!: Tree;
@@ -75,6 +77,7 @@ export class Stage {
     this.renderer.outputColorSpace = T.LinearSRGBColorSpace;
     this.renderer.toneMapping = T.NoToneMapping;
     this.pipe = new Pipeline(this.renderer);
+    this.wishStars = new WishStars(canvas, this.camera);
     // Un téléphone à court de mémoire peut reprendre la puce : on repart plus léger, là où le visiteur en était.
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -110,6 +113,11 @@ export class Stage {
       this.resize();
     });
     on('palette', (i) => this.story.change(() => this.dress(i)));
+    on('dessous', (under) => {
+      if (+under === this.story.side || get('passage') || get('phase') !== 'allume') return;
+      this.orbit.embark(under ? FRAMES.other : FRAMES.rest, under ? 1 : -1);
+      this.story.leave(this.calm.matches);
+    });
     this.listen();
   }
 
@@ -166,6 +174,18 @@ export class Stage {
     this.draw(false);
     this.pipe.glow(this.camera);
     this.show();
+  }
+
+  /** Passe d'un monde à l'autre : ce qui était sous la glace est maintenant au-dessus. */
+  turnOver(side: number, open = 0) {
+    const flip = side !== this.orbit.side;
+    if (!flip && open === U.uOpen.value) return;
+    cross(side, open);
+    this.world.turn(side, open);
+    if (!flip) return;
+    this.tree.turn(side);
+    this.orbit.side = side;
+    this.pipe.turnOver();
   }
 
   /** Met à jour l'œil, des deux côtés de la glace. */
@@ -237,12 +257,15 @@ export class Stage {
     this.last = now;
     this.time += dt;
     const relit = this.story.update(dt);
+    this.orbit.cross(get('passage') ? this.story.turn : 1);
+    this.turnOver(this.story.side, this.story.open);
     this.fall += dt * this.story.snow * (this.calm.matches ? 0.35 : 1);
     this.wave = (this.wave + dt / 3.4) % 1;
     const moving = this.orbit.update(dt, this.aspect);
     if (get('phase') === 'arrivee' && !this.orbit.gliding) set('phase', 'ouverture');
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
+    this.wishStars.update(dt, this.story.side, this.story.back);
     this.hang.update(dt, get('outil') === 'decorer' && get('phase') === 'allume', this.camera, this.pipe, moving);
     // Avant de dessiner : un changement de taille efface l'écran.
     this.choose(this.watch.tick(gap, moving, this.level));
@@ -274,6 +297,8 @@ export class Stage {
     lit.uBelow.value.set(-9, this.story.depth);
     composite.uniforms.uGlow!.value = 1 + this.story.flash * 1.1 + 0.05 * Math.sin(this.time * 0.9);
     composite.uniforms.uStill!.value = this.still;
+    const seen = this.story.veil ? (1 - this.story.veil).toFixed(3) : '';
+    if (this.canvas.style.opacity !== seen) this.canvas.style.opacity = seen;
   }
 
   show() {
@@ -284,6 +309,7 @@ export class Stage {
     if (calling) this.crack.invite(spot.x, spot.z);
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
+    this.wishStars.draw(renderer, pipe.depth, pipe.outW, pipe.outH, story.open);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     this.hang.draw(renderer, camera, pipe, this.time);
     this.flakes.material.uniforms.uFall!.value = this.fall;
@@ -328,6 +354,8 @@ export class Stage {
   /** Le doigt a touché l'image sans glisser, et le sapin est allumé : une branche reçoit une boule, une boule du visiteur retourne au lac. */
   private tap(x: number, y: number) {
     if (get('phase') !== 'allume') return;
+    const wish = this.wishStars.pick(x, y);
+    if (wish) return set('voeu', wish);
     const { camera, hang, pipe } = this;
     const b = this.canvas.getBoundingClientRect();
     const px = ((x - b.left) / b.width) * 2 - 1;
