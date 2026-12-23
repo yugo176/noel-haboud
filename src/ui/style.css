@@ -62,6 +62,12 @@ body {
 #scene:active {
   cursor: grabbing;
 }
+[data-etape='panne'] :is(#scene, #son) {
+  display: none;
+}
+[data-etape='panne'] #consigne {
+  max-width: 21em;
+}
 [data-etape='chargement'] #scene {
   opacity: 0;
 }
@@ -108,7 +114,7 @@ main {
   }
 }
 /* Pendant le geste, il ne reste que la lumière. */
-body:not([data-etape='chargement'], [data-etape='ouverture']) #titre {
+body:not([data-etape='chargement'], [data-etape='ouverture'], [data-etape='panne']) #titre {
   opacity: 0;
   transform: translateY(14px);
   filter: blur(8px);

@@ -269,12 +269,17 @@ log('neige brute', sn.idx.length / 3, 'triangles');
 // La neige repose sur les aiguilles : on ne dessine pas son dessous, ce sont elles qu'on doit voir.
 {
   const idx = [];
+  let thin = 0;
   for (let t = 0; t < sn.idx.length; t += 3) {
     const p = [0, 1, 2].map((k) => (sn.pos[sn.idx[t] * 3 + k] + sn.pos[sn.idx[t + 1] * 3 + k] + sn.pos[sn.idx[t + 2] * 3 + k]) / 3);
-    if (gradient(wide, ...p, CELL * 1.5)[1] > -0.30) idx.push(sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]);
+    const up = gradient(wide, ...p, CELL * 1.5)[1];
+    if (up < -0.30) continue;
+    // Voiles fins qui pendent : la vraie neige tomberait.
+    if (up < 0.45 && wide.at(...p) < 0.17) { thin++; continue; }
+    idx.push(sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]);
   }
   sn.idx = idx;
-  log('sans le dessous', idx.length / 3, 'triangles');
+  log('sans le dessous', idx.length / 3, 'triangles, voiles retirés', thin);
 }
 
 // La neige bloque aussi la lumière.

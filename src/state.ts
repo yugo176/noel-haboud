@@ -10,8 +10,9 @@ export interface Wish {
  * Les étapes de l'histoire.
  * ouverture : le sapin est éteint, son reflet brille. appel : le doigt est posé, la lumière remonte vers la surface.
  * silence : une seconde où plus rien ne bouge. montee : la lumière grimpe dans le vrai sapin. allume : la fête est là.
+ * panne : le navigateur ne sait pas dessiner la scène, il ne reste que l'image fixe.
  */
-export type Phase = 'chargement' | 'ouverture' | 'appel' | 'silence' | 'montee' | 'allume';
+export type Phase = 'panne' | 'chargement' | 'ouverture' | 'appel' | 'silence' | 'montee' | 'allume';
 
 /** Tout ce que la scène, l'interface et le son se disent. */
 export interface State {

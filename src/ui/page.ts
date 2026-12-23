@@ -5,6 +5,7 @@ const finger = matchMedia('(pointer: coarse)');
 
 /** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. */
 function hint(phase: Phase, full: boolean, early: boolean): string {
+  if (phase === 'panne') return 'Ce navigateur ne sait pas animer le sapin. Essayez avec une version récente de Chrome, Safari ou Firefox.';
   const touch = finger.matches;
   if (phase === 'appel' && full) return 'Relâchez.';
   if (phase === 'allume' && get('seul')) return touch ? 'Posez le doigt sur la glace pour l’allumer vous-même.' : 'Appuyez sur la glace pour l’allumer vous-même.';
