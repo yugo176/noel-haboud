@@ -3,6 +3,7 @@ import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
 import { M, U } from './render/shared';
 import { Flakes } from './scene/flakes';
+import { Lueurs } from './scene/lueurs';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
 import { World } from './scene/world';
@@ -45,6 +46,7 @@ export class Stage {
   sparkle!: Sparkle;
   tree!: Tree;
   world!: World;
+  lueurs!: Lueurs;
   parts: T.Scene[][] = [];
   quality: Quality = LEVELS[PROBE]!;
   level = PROBE;
@@ -91,6 +93,7 @@ export class Stage {
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
     // La première tranche contient tout ce qui a une profondeur : les flocons et la brume s'y mesurent.
     this.parts = [[this.tree.real, this.world.back], [this.world.under, this.tree.mirror, this.world.ice]];
+    this.lueurs = new Lueurs(this.canvas, this.camera, this.world.pattern);
     Object.assign(this.orbit, opening(this.aspect));
     this.resize();
     this.choose(Math.max(0, Math.min(levelFor(this.measure(5)), 4 - 2 * losses())));
@@ -255,6 +258,7 @@ export class Stage {
     this.still = moving ? 0 : Math.min(1, this.still + dt * 0.7);
     this.light();
     if (fresh || relit) this.pipe.glow(this.camera);
+    this.lueurs.update(dt);
     this.show();
   }
 
@@ -276,6 +280,7 @@ export class Stage {
     if (calling) this.crack.invite(spot.x, spot.z);
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
+    this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
@@ -307,12 +312,18 @@ export class Stage {
         // Un geste pendant l'arrivée : on ne le fait pas attendre.
         if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
         const on = this.touch(x, y);
-        if (!story.ready || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
+        // Un vœu sous le doigt : on va le lire, on ne rejoue pas l'allumage.
+        if (!story.ready || this.lueurs.pick(x, y) || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
         const p = on ?? this.spot();
         this.crack.aim(p.x, p.z, Math.floor(performance.now()));
         story.press();
       },
-      release: () => story.release(),
+      release: (tap, x, y) => {
+        story.release();
+        // Au clavier, on n'a rien pour viser : c'est le vœu le plus proche qui s'ouvre.
+        const wish = tap ? this.lueurs.pick(x, y) : this.canvas.matches(':focus-visible') && this.lueurs.pick(x, y, Infinity);
+        if (wish) set('voeu', wish);
+      },
       cancel: () => story.release(true),
       turn: (dx, dy) => {
         story.touch();
@@ -329,6 +340,8 @@ export class Stage {
       const p = this.spot();
       if (alone) this.crack.aim(p.x, p.z, 7);
     });
+    // Un vœu va descendre : si l'on était tout près du sapin, on recule pour le voir.
+    on('confie', (wish) => wish && orbit.zoomBy(0));
     on('phase', (phase) => {
       if (phase === 'silence') setTimeout(() => this.tune(), 600);
       // Une fois l'étoile allumée, on s'approche doucement.
