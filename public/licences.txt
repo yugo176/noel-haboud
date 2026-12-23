@@ -5,6 +5,10 @@ Sapin 3D
   « Fir Sapling Medium », de Poly Haven : https://polyhaven.com/a/fir_sapling_medium
   Licence CC0 1.0 (domaine public). Branches réassemblées, neige et décorations ajoutées.
 
+Musique
+  « We Wish You a Merry Christmas », d'Abydos_Music : https://pixabay.com/music/christmas-we-wish-you-a-merry-christmas-196020/
+  Licence de contenu Pixabay : https://pixabay.com/service/license-summary/ . Volume ajusté et format converti pour la page.
+
 Polices
   Basteleur, de Keussel, distribuée par Velvetyne : https://velvetyne.fr/fonts/basteleur/
   Bricolage Grotesque, de The Bricolage Grotesque Project Authors : https://github.com/ateliertriay/bricolage
