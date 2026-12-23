@@ -41,6 +41,8 @@ export interface State {
   /** Vœux reçus, puis celui qu'on est en train de lire. */
   voeux: Wish[];
   voeu: Wish | null;
+  /** Le vœu que le visiteur vient d'écrire : la scène le fait descendre sous la glace. */
+  confie: Wish | null;
   /** Le visiteur veut-il du son ? Et y a-t-il quelque chose à entendre ? */
   son: boolean;
   audible: boolean;
@@ -63,6 +65,7 @@ const state: State = {
   boules: 0,
   voeux: [],
   voeu: null,
+  confie: null,
   son: true,
   audible: false,
 };
