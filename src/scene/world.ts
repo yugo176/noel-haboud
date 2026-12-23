@@ -2,6 +2,7 @@ import * as T from 'three';
 import { LIGHT, NOISE } from '../render/glsl';
 import { material, mesh } from '../render/shared';
 import { SNOW_LIGHT } from '../tree/snow';
+import { ground } from './ground';
 import type { Layer } from './panorama';
 
 const ICE = 29; // taille de l'image de la glace, en mètres
@@ -79,41 +80,19 @@ function ringGeometry(layer: Layer): T.BufferGeometry {
   return g;
 }
 
-/** Îlot de neige sous le sapin : bosses, crêtes de vent, léger creux autour du tronc. */
+/** Îlot de neige sous le sapin. */
 function islandGeometry(): T.BufferGeometry {
   const rings = 110;
   const sides = 200;
   const pos: number[] = [];
   const idx: number[] = [];
-  const h = (x: number, y: number) => {
-    const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  const noise = (x: number, y: number) => {
-    const i = Math.floor(x);
-    const j = Math.floor(y);
-    const f = (t: number) => t * t * (3 - 2 * t);
-    const u = f(x - i);
-    const v = f(y - j);
-    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
-  };
-  const fbm = (x: number, y: number) => 0.55 * noise(x, y) + 0.28 * noise(x * 2.1 + 5, y * 2.1) + 0.17 * noise(x * 4.3, y * 4.3 + 8);
   for (let i = 0; i <= rings; i++)
     for (let j = 0; j <= sides; j++) {
       const a = (j / sides) * Math.PI * 2;
       const r = Math.pow(i / rings, 0.8) * 2.4;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      const edge = 1.52 + 0.17 * Math.sin(2 * a + 0.6) + 0.10 * Math.sin(3 * a + 2) + 0.62 * (fbm(Math.cos(a) * 1.9 + 7, Math.sin(a) * 1.9) - 0.5) + 0.16 * (fbm(Math.cos(a) * 7 + 3, Math.sin(a) * 7 + 9) - 0.5);
-      const q = 1 - r / edge;
-      let y = -0.05;
-      const soft = Math.min(1, q * 2.4);
-      if (q > 0) {
-        const wind = 0.018 * Math.sin((x * 0.8 + z * 0.6 + 0.25 * fbm(x * 2, z * 2)) * 17) * Math.min(1, q * 5) * fbm(x * 1.5 + 3, z * 1.5);
-        y = 0.012 * Math.min(1, q * 14) + 0.17 * soft * soft * (3 - 2 * soft) * (0.55 + 0.45 * q) + 0.24 * (fbm(x * 1.55 + 2, z * 1.55 + 4) - 0.42) * soft * soft + 0.05 * (fbm(x * 5 + 2, z * 5 + 4) - 0.45) * soft + wind * soft - 0.035 * Math.exp(-((r / 0.13) ** 2));
-        y = Math.max(y, 0.004, 0.075 * Math.min(1, q * 7) - 0.004);
-      }
-      pos.push(x, y, z);
+      pos.push(x, ground(x, z), z);
       if (i && j) {
         const o = i * (sides + 1) + j;
         idx.push(o - 1, o - sides - 2, o, o - sides - 2, o - sides - 1, o);
@@ -139,7 +118,7 @@ const MIST = 'vec3 mist(vec3 S,float d){ return mix(S,vec3(.026,.046,.098),smoot
 const POOL = /* glsl */ `
 /** Lueur du reflet allumé, qui passe à travers la glace et dore la neige au bord de l'eau. */
 vec3 glint(vec3 P){ vec2 f=normalize(uEye.xz); return vec3(1.,.60,.24)*.075*smoothstep(.55,1.5,dot(P.xz,f))*exp(-abs(dot(P.xz,vec2(f.y,-f.x)))*1.7-dot(P.xz,P.xz)*.12)*smoothstep(.16,.0,P.y); }
-vec3 pool(vec3 P){ float r=dot(P.xz,P.xz); return vec3(1.,.60,.26)*(.050*exp(-r*.16)+.140*exp(-r*.95)); }
+vec3 pool(vec3 P){ float r=dot(P.xz,P.xz); return vec3(1.,.64,.25)*(.050*exp(-r*.16)+.140*exp(-r*.95)); }
 `;
 
 /** Berge : un talus de neige irrégulier tout autour du lac, qui cache le pied de la forêt. */

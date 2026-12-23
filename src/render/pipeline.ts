@@ -123,7 +123,8 @@ void main(){
   vec2 u=gl_FragCoord.xy/uOut; vec3 s=texture(a,u).rgb; vec3 g=lit(texture(b,u),u);
   // Les ampoules respirent doucement, chacune à son rythme.
   float ph=fract(sin(dot(floor(gl_FragCoord.xy/26.),vec2(12.99,78.23)))*43758.5); g*=1.+.14*sin(t*1.7+ph*40.)*smoothstep(1.,3.,g.r);
-  vec3 col=s*1.15+g; col+=texture(q0,u).rgb*uGlow;
+  // L'œil s'habitue : quand le sapin s'allume, la nuit paraît un peu plus sombre.
+  vec3 col=s*mix(1.15,.90,smoothstep(.3,2.9,uFront))+g; col+=texture(q0,u).rgb*uGlow;
   col*=E; vec2 v=u-.5; col*=1.-.75*dot(v,v); col=pow(clamp(aces(col),0.,1.),vec3(1./2.2));
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,

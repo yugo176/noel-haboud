@@ -45,7 +45,8 @@ uniform float uK;
 const vec3 BLO=vec3(-1.5,-.1,-1.5), BSZ=vec3(3.,3.2,3.);
 float moonVis(vec3 P,vec2 j){ vec4 h=uM*vec4(P,1.); vec3 c=h.xyz*.5+.5;
   if(c.x<0.||c.x>1.||c.y<0.||c.y>1.) return 1.; return textureLod(uSh,c.xy+j,0.).r+.0016<min(c.z,1.)?0.:1.; }
-vec4 warmAt(vec3 P){ return textureLod(uL,(P-BLO)/BSZ+uJ3,0.); }
+/** Lumière des ampoules. En bas, l'arbre est plus large et les ampoules plus espacées : on compense. */
+vec4 warmAt(vec3 P){ vec4 l=textureLod(uL,(P-BLO)/BSZ+uJ3,0.); return l*mix(1.75,.92,smoothstep(.0,1.7,P.y))*mix(1.,.80,smoothstep(1.8,2.6,P.y)); }
 `;
 
 export const FRAGMENT_HEAD = /* glsl */ `

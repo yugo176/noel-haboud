@@ -2,6 +2,7 @@
 //   node tools/tree/build.mjs
 // Un seul tronc, des branches rangées par étages, une neige épaisse posée dessus,
 // puis les points d'accroche des ampoules et des boules.
+import { ground } from '../../src/scene/ground.ts';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
@@ -151,6 +152,8 @@ slots.forEach((slot, id) => {
   const first = needles.length;
   for (const n of u.needles) {
     const b = put(n.b), t = put(n.t);
+    // Ce qui passe sous la neige de l'îlot n'existe pas : sinon des bouts en ressortent, sans branche.
+    if ((b[1] + t[1]) / 2 < ground((b[0] + t[0]) / 2, (b[2] + t[2]) / 2) + 0.012) continue;
     const d = sub(t, b);
     const l = len(d);
     needles.push({ b, d: [d[0] / l, d[1] / l, d[2] / l], l, side: unit(rot(n.s)), branch: id });
@@ -229,6 +232,7 @@ const snow = new Volume(LO, HI, CELL);
       if (cov < 0.46) continue;
       const mean = h1[o] / w[o], dev = Math.sqrt(Math.max(0, h2[o] / w[o] - mean * mean));
       const X = x0 + (x + 0.5) * g, Z = z0 + (z + 0.5) * g, top = br.y + mean + dev * 0.62;
+      if (top < ground(X, Z) + 0.045) continue;
       let open = 0;
       for (const d of sky) open += dens.pass(X, top, Z, d[0], d[1], d[2], 0.075, 1.6, 0.03) / sky.length;
       const clump = smooth(0.22, 0.62, 0.62 * noise(X * 7.5 + 3, br.y * 9, Z * 7.5) + 0.38 * noise(X * 17, br.y * 9 + 5, Z * 17));
@@ -316,7 +320,7 @@ await MeshoptEncoder.ready;
   const see = new Float32Array(n).fill(-1);
   const seen = (i) => { if (see[i] < 0) { const p = [sn.pos[i * 3], sn.pos[i * 3 + 1], sn.pos[i * 3 + 2]]; let s = 0; for (let k = 0; k < DIRS.length; k += 2) if (Math.abs(DIRS[k][1]) < 0.75) s = Math.max(s, shade.pass(p[0], p[1], p[2], ...DIRS[k], 0.045, 2.4, 0.04)); see[i] = s; } return see[i]; };
   const idx = [];
-  for (let t = 0; t < sn.idx.length; t += 3) { const [a, b, c] = [sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]]; if (size[f(a)] < 90) continue; if (Math.max(seen(a), seen(b), seen(c)) < 0.03) continue; idx.push(a, b, c); }
+  for (let t = 0; t < sn.idx.length; t += 3) { const [a, b, c] = [sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]]; if (size[f(a)] < 150) continue; if (Math.max(seen(a), seen(b), seen(c)) < 0.03) continue; idx.push(a, b, c); }
   log('neige visible', idx.length / 3, 'triangles');
   const [ni, err] = MeshoptSimplifier.simplify(new Uint32Array(idx), sn.pos, 3, Math.min(idx.length, P.snowTris * 3), 0.02);
   const [remap, count] = MeshoptEncoder.reorderMesh(ni, true, true);
