@@ -22,9 +22,14 @@ uniform float uMir;     // 1 : le vrai monde ; -1 : sous la glace
 uniform vec2 uJ2;       // petit décalage tiré à chaque passe, pour les flous
 vec3 octD(vec2 e){ vec3 v=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y);
   if(v.y<0.) v.xz=(1.-abs(v.zx))*vec2(v.x<0.?-1.:1.,v.z<0.?-1.:1.); return normalize(v); }
+out float vIce;
 /** Place un point du monde à l'écran. Sous la glace, l'image ondule et se floute avec la hauteur. */
 vec4 place(vec3 w){
-  if(uMir<0.){ float h=max(w.y,0.); w.xz+=uJ2*5.*h; w.x+=.010*sin(w.y*23.)*h*.5; }
+  vIce=1.;
+  if(uMir<0.){ float h=max(w.y,0.);
+    // Plus on regarde la glace de biais, mieux elle réfléchit.
+    vec3 d=vec3(uEye.x-w.x,-uEye.y+w.y,uEye.z-w.z); vIce=.04+.96*pow(1.-clamp(d.y/length(d),0.,1.),5.);
+    w.xz+=uJ2*5.*h; w.x+=.010*sin(w.y*23.)*h*.5; }
   return uVP*vec4(w.x,w.y*uMir,w.z,1.);
 }
 `;
@@ -50,6 +55,13 @@ layout(location=1) out vec4 oG;   // lumière chaude, et sa part de reflet
 uniform float uMir;
 uniform vec2 uJ2;
 uniform vec3 uEye;
+in float vIce;
 const vec3 LUM=vec3(.3,.6,.1);
-void put(vec3 cold,vec3 hot){ oS=vec4(cold,1.); oG=vec4(hot,uMir<0.?dot(hot,LUM):0.); }
+/** Écrit la lumière froide et la lumière chaude. Sous la glace, la chaude est marquée pour pouvoir s'allumer à part. */
+void put(vec3 cold,vec3 hot){ if(uMir<0.){ cold*=vIce*1.15; hot*=1.55+1.*vIce; } oS=vec4(cold,1.); oG=vec4(hot,uMir<0.?dot(hot,LUM):0.); }
+/** Surface éclairée à la fois par le vrai sapin et par la lueur qui vient d'en dessous. */
+void put2(vec3 cold,vec3 above,vec3 below){ oS=vec4(cold,1.); oG=vec4(above+below,dot(below,LUM)); }
+/** Bruit d'écran : transforme une transparence en points, que l'accumulation fond ensemble. */
+uniform float uFrame;
+float dither(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uFrame*.6180339887); }
 `;

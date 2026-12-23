@@ -19,6 +19,8 @@ export class Tree {
   readonly real = new T.Group();
   readonly mirror = new T.Group();
   readonly shadow = new T.Scene();
+  /** Le sapin nu et enneigé, sans décorations : il sert de modèle à toute la forêt. */
+  readonly bare = new T.Scene();
   readonly file: TreeFile;
   readonly needles: T.Mesh;
   readonly snow: T.Mesh;
@@ -53,7 +55,7 @@ export class Tree {
       this.snow,
       mesh(gBall, ball.main, 2),
       mesh(gCap, goldMaterial('cap', false), 2),
-      mesh(gStar, goldMaterial('star', false), 2),
+      mesh(gStar, goldMaterial('star', false, file.height + 0.135), 2),
       mesh(gBulb, bulbMaterial(false), 2),
       mesh(gTrunk, wood.trunk, 2),
       this.needles,
@@ -62,12 +64,13 @@ export class Tree {
     );
     this.mirror.add(
       mesh(gBall, ball.mirror, 2),
-      mesh(gStar, goldMaterial('star', true), 2),
+      mesh(gStar, goldMaterial('star', true, file.height + 0.135), 2),
       mesh(gBulb, bulbMaterial(true), 2),
       mesh(gTrunk, wood.trunkMirror, 2),
       mesh(gFew, leaf.mirror, 3),
     );
     this.shadow.add(mesh(gNeedles, leaf.depth), mesh(gSnow, frost.depth));
+    this.bare.add(mesh(gSnow, frost.main), mesh(gTrunk, wood.trunk), mesh(gFew, leaf.thick));
   }
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */

@@ -24,12 +24,12 @@ export function bulbMaterial(mirror: boolean) {
     mirror,
     vertex: /* glsl */ `
 in vec2 aQ; in vec3 aC; uniform float uPx; out vec2 q; out float vF;
-void main(){ q=aQ; float d=length(uEye-aC); float r=.0088, rp=max(r,uPx*d*1.15); vF=r*r/(rp*rp);
+void main(){ q=aQ; float d=length(uEye-aC); float r=uMir<0.?.0125:.0088, rp=max(r,uPx*d*1.15); vF=r*r/(rp*rp);
   vec3 V=(uEye-aC)/d, X=normalize(cross(vec3(0,1,0),V)), Y=cross(V,X); gl_Position=place(aC+(X*aQ.x+Y*aQ.y)*rp+V*.006); }`,
     fragment: /* glsl */ `
 in vec2 q; in float vF; uniform vec3 uWarm;
-void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.72,.40),vec3(1.,.93,.78),smoothstep(.7,.0,r));
-  put(vec3(.012,.013,.016),c*(uMir<0.?7.:6.)*vF*(1.25-.6*r)); }`,
+void main(){ float r=dot(q,q); if(r>1.) discard; vec3 c=mix(vec3(1.,.60,.26),vec3(1.,.88,.66),smoothstep(.8,.0,r));
+  put(vec3(.012,.013,.016),c*(uMir<0.?2.3:6.)*vF*(1.25-.6*r)); }`,
   });
 }
 
@@ -154,7 +154,6 @@ void main(){
   vec3 G=col*uWarm*L.x*uK*(.10+.22*nl)+spec*vec3(1.,.74,.42)*(k*mix(.9,16.,sharp)+far*.55*sharp)+spec*vec3(1.,.55,.22)*L.x*uK*.10*(1.-.5*nv);
   float cap=uSnow*step(.35,fract(vB.x*91.7))*smoothstep(.80,.88,N.y+.16*(n3(P*55.)-.5)+.10*(n3(P*140.)-.5)+.05*fract(vB.z*57.)); // un peu de neige sur le dessus
   if(cap>0.){ vec3 a=vec3(.80,.85,.92); S=mix(S,a*(uAmb*.85+uMoonC*max(0.,dot(N,uMoonL))*sh*.8),cap); G=mix(G,vec3(.9,.8,.62)*uWarm*L.x*nl*uK*.6,cap); }
-  if(uMir<0.){ S*=.55; G*=1.25; }
   put(S,G);
 }`,
     });
@@ -205,8 +204,7 @@ export function starGeometry(height: number): T.BufferGeometry {
     const k = i % 2 ? r : R;
     return [Math.cos(a) * k, Math.sin(a) * k];
   };
-  const turn = 0.5;
-  const push = (x: number, y: number, z: number) => pos.push(x * Math.cos(turn) + z * Math.sin(turn), c + y, -x * Math.sin(turn) + z * Math.cos(turn));
+  const push = (x: number, y: number, z: number) => pos.push(x, c + y, z);
   for (let i = 0; i < 10; i++) {
     const [x0, y0] = p(i);
     const [x1, y1] = p(i + 1);
@@ -219,21 +217,24 @@ export function starGeometry(height: number): T.BufferGeometry {
   return g;
 }
 
-export function goldMaterial(kind: 'star' | 'cap', mirror: boolean) {
+export function goldMaterial(kind: 'star' | 'cap', mirror: boolean, starY = 0) {
   const star = kind === 'star';
   return material({
     mirror,
+    uniforms: { uStar: { value: starY } },
     params: { side: T.DoubleSide },
-    vertex: 'in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN; void main(){ vP=position; vN=normal; gl_Position=place(vP); }',
+    vertex: `in vec3 position; in vec3 normal; out vec3 vP; out vec3 vN;
+${star ? 'vec3 turn(vec3 v){ vec2 e=normalize(uEye.xz+vec2(1e-4)); float c=e.y*.94-e.x*.342,s=e.x*.94+e.y*.342; return vec3(v.x*c+v.z*s,v.y,-v.x*s+v.z*c); }' : 'vec3 turn(vec3 v){ return v; }'}
+void main(){ vP=turn(position); vN=turn(normal); gl_Position=place(vP); }`,
     fragment: /* glsl */ `
-in vec3 vP; in vec3 vN; ${NOISE}${LIGHT}
+in vec3 vP; in vec3 vN; uniform float uStar; ${NOISE}${LIGHT}
 void main(){ vec3 V=normalize(uEye-vP),N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 R=reflect(-V,N); const vec3 gold=vec3(.95,.62,.22);
   vec3 env=mix(vec3(.020,.034,.075),vec3(.006,.012,.036),smoothstep(0.,.8,R.y)); float sh=moonVis(vP+N*.01,uJ2);
   vec3 S=gold*(env*1.6+uMoonC*sh*(pow(max(0.,dot(R,uMoonL)),${star ? '14.' : '40.'})*.9+max(0.,dot(N,uMoonL))*.12));
   vec4 L=warmAt(vP); vec3 G;
   ${star
-    ? 'float f=.55+.45*max(0.,dot(N,normalize(V+vec3(.25,.5,0.)))); float e=pow(max(0.,dot(R,normalize(vec3(-.3,.5,.8)))),6.); G=vec3(1.,.66,.26)*(1.5*f*f+1.2*e);'
+    ? 'float f=max(0.,dot(N,normalize(V*.7+vec3(.45,.65,.1)))); vec2 k=vec2(length(vP.xz),vP.y-uStar); float core=exp(-dot(k,k)*120.); G=mix(vec3(1.,.50,.13),vec3(1.,.80,.46),f*f)*(.34+1.5*f*f*f+1.5*core);'
     : 'float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); G=gold*uWarm*L.x*nl*uK*1.5;'}
-  if(uMir<0.){ S*=.55; G*=1.1; } put(S,G); }`,
+  put(S,G); }`,
   });
 }

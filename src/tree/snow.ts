@@ -36,7 +36,7 @@ void snowLit(vec3 P,vec3 N,float sky,float sh,vec3 V,out vec3 S,out vec3 G){
   vec3 c=floor(P*330.); float h=h1(c);
   if(h>.975){ vec3 n=normalize(N+1.3*(fract(vec3(h*917.3,h*3571.7,h*8191.1))-.5)); S+=uMoonC*sh*pow(max(0.,dot(n,normalize(uMoonL+V))),90.)*9.*sky; }
   vec4 L=warmAt(P+N*.012); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3));
-  float e=L.x*uK; G=vec3(.92,.78,.58)*uWarm*mix(nl,1.,.3)*.52*e/(1.+.20*e);
+  float e=L.x*uK; G=vec3(.94,.52,.215)*mix(nl*nl,1.,.20)*.60*e/(1.+.34*e);
 }
 `;
 

@@ -43,6 +43,8 @@ function grain(): T.Data3DTexture {
 /** Valeurs communes à tous les objets : une seule mise à jour par image. */
 export const U = {
   uVP: { value: new T.Matrix4() },
+  uIVP: { value: new T.Matrix4() },
+  uFrame: { value: 0 },
   uEye: { value: new T.Vector3() },
   uMir: { value: 1 },
   uJ2: { value: new T.Vector2() },
@@ -79,6 +81,7 @@ export function material({ vertex, fragment, uniforms = {}, mirror = false, para
     vertexShader: VERTEX_COMMON + vertex,
     fragmentShader: FRAGMENT_HEAD + fragment,
     uniforms: { ...U, ...(mirror ? M : {}), ...uniforms },
+    ...(mirror ? { side: T.DoubleSide } : {}),
     ...params,
   });
 }

@@ -178,6 +178,8 @@ void main(){
     const clean = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const shift = new T.Matrix4().makeTranslation((2 * -jx) / this.inW, (2 * -jy) / this.inH, 0);
     U.uVP.value.multiplyMatrices(shift, clean);
+    U.uIVP.value.copy(U.uVP.value).invert();
+    U.uFrame.value = n % 64;
     U.uJ2.value.set((halton(n, 7) - 0.5) * 0.004, (halton(n, 11) - 0.5) * 0.004);
     U.uJ3.value.set((halton(n, 5) - 0.5) / 50, (halton(n, 7) - 0.5) / 75, (halton(n, 11) - 0.5) / 50);
     U.uPx.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.inH;

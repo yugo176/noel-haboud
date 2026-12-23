@@ -71,6 +71,7 @@ export function lightVolume(tree: TreeFile, bulbs: Float32Array, needles: number
         }
   }
   blur(F);
+  blur(F);
   const half = new Uint16Array(F.length);
   for (let i = 0; i < F.length; i++) if (F[i] !== 0) half[i] = T.DataUtils.toHalfFloat(F[i]!);
   const t = new T.Data3DTexture(half, nx, ny, nz);

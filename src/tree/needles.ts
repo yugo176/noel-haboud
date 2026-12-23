@@ -44,17 +44,17 @@ export function needleGeometry(tree: TreeFile, count: number): T.BufferGeometry 
 
 const SHAPE = /* glsl */ `
 in vec4 aPos; in vec3 aDir; in vec4 aMix;
-uniform vec3 uLo; uniform float uSize,uFat;
+uniform vec3 uLo; uniform float uSize,uFat,uLong;
 vec3 T_,N_,P_; float along;
 /** Reconstruit le coin d'une aiguille en losange, un peu tournée vers le regard. */
 void needle(vec3 eye){
-  vec3 base=uLo+aPos.xyz*uSize; float l=aPos.w*.09; T_=octD(aDir.xy);
+  vec3 base=uLo+aPos.xyz*uSize; float l=aPos.w*.09*uLong; T_=octD(aDir.xy);
   vec3 u=normalize(cross(abs(T_.y)>.9?vec3(1,0,0):vec3(0,1,0),T_)),v=cross(T_,u); float a=aDir.z*3.14159;
   vec3 side=u*cos(a)+v*sin(a); vec3 V=normalize(eye-base); vec3 f=normalize(cross(T_,V)); if(dot(side,f)<0.) side=-side;
   side=normalize(mix(side,f,.55)); N_=cross(side,T_); if(dot(N_,V)<0.) N_=-N_;
   int c=gl_VertexID&3; along=c<2?0.:1.; float s=(c&1)==0?-1.:1.;
   // Bords presque parallèles et bout arrondi, comme une vraie aiguille de sapin. Plus larges au cœur de l'arbre : elles bouchent les trous.
-  float half_=l*.036*uFat*(c<2?1.:.55)*mix(2.2,1.,smoothstep(.02,.16,aMix.y));
+  float half_=l/uLong*.036*uFat*(c<2?1.:.55)*mix(2.2,1.,smoothstep(.02,.16,aMix.y));
   P_=base+T_*l*along+side*s*half_; N_=normalize(N_+side*s*.8);
 }
 `;
@@ -82,7 +82,7 @@ void main(){
   vec4 L=warmAt(P); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3));
   vec3 galb=mix(alb*vec3(1.35,1.25,1.),alb,white);
   vG=galb*uWarm*L.x*(.25+.75*nl)*uK*(.30+.70*see);
-  if(uMir<0.){ S*=.55; vG*=1.55; }
+  if(uMir<0.) vG*=vec3(1.75,1.45,1.3)*(.35+.65*smoothstep(.05,.45,see));
   vS=S; gl_Position=place(P);
 }`;
 
@@ -91,13 +91,14 @@ const FRAGMENT = /* glsl */ `in vec3 vS; in vec3 vG; void main(){ put(vS,vG); }`
 const DEPTH_VERTEX = /* glsl */ `${SHAPE} void main(){ needle(uEye); gl_Position=place(P_); }`;
 
 export function needleMaterials(tree: TreeFile) {
-  const shape = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size } };
+  const shape = { uLo: { value: new T.Vector3(...tree.quant.lo) }, uSize: { value: tree.quant.size }, uLong: { value: 1 } };
   const uSnow = { value: 1 };
   const params = { side: T.DoubleSide };
   return {
     uSnow,
     main: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 1.15 }, uSnow }, params }),
-    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 2.1 }, uSnow: { value: 0 } }, mirror: true, params }),
+    mirror: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 3.1 }, uLong: { value: 1.3 }, uSnow: { value: 0 } }, mirror: true, params }),
+    thick: material({ vertex: VERTEX, fragment: FRAGMENT, uniforms: { ...shape, uFat: { value: 2.4 }, uSnow: { value: 1 } }, params }),
     depth: material({ vertex: DEPTH_VERTEX, fragment: 'void main(){ oS=vec4(1.); oG=vec4(1.); }', uniforms: { ...shape, uFat: { value: 1 } }, params }),
   };
 }

@@ -78,8 +78,7 @@ void main(){
   float cap=uSnow*smoothstep(.45,.75,N.y+.3*bark)*smoothstep(.25,.6,vSky)*(1.-uTube); alb=mix(alb,vec3(.6,.66,.74),cap);
   float sh=moonVis(vP+N*.004,uJ2),m=max(0.,dot(N,uMoonL));
   vec3 S=alb*(uAmb*(.6+.4*N.y)*(.10+.9*vSky)+uMoonC*m*sh);
-  vec4 L=warmAt(vP); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); vec3 G=alb*uWarm*L.x*nl*uK*.8;
-  if(uMir<0.){ S*=.55; G*=1.4; }
+  vec4 L=warmAt(vP); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); vec3 G=alb*uWarm*L.x*nl*uK*.8; if(uMir<0.){ S*=.4; G*=.3; }
   put(S,G);
 }`;
 

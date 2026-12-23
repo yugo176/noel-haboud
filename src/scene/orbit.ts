@@ -7,7 +7,8 @@ export class Orbit {
   zoom = 1;
   /** Hauteur visée et champ, pour les cadrages de l'histoire. */
   target = 0.905;
-  distance = 7.2;
+  tall = 2.2;
+  wide = 1.24;
   fov = 34;
   private spin = 0;
   private lift = 0;
@@ -54,12 +55,14 @@ export class Orbit {
   }
 
   apply(aspect: number) {
-    // En portrait, on recule pour garder toute la largeur du sapin.
-    const wide = Math.max(1, 0.82 / aspect);
-    const d = (this.distance * wide) / this.zoom;
+    // On décrit ce qui doit être visible ; la distance s'en déduit, puis le champ si le lac devient trop petit.
+    const half = Math.tan((this.fov * Math.PI) / 360);
+    const need = Math.max(this.tall / half, this.wide / (half * aspect));
+    const far = Math.min(need, 11.4);
+    const d = far / this.zoom;
     const aim = this.target + (1.35 - this.target) * (1 - 1 / this.zoom);
     const c = this.camera;
-    c.fov = this.fov;
+    c.fov = (Math.atan((half * need) / far) * 360) / Math.PI;
     c.aspect = aspect;
     c.near = 0.05;
     c.far = 120;
@@ -69,3 +72,11 @@ export class Orbit {
     c.updateMatrixWorld();
   }
 }
+
+/** Cadrages de la page : hauteur visée, puis demi-hauteur et demi-largeur à montrer, en mètres. */
+export const FRAMES = {
+  /** Le sapin éteint et tout son reflet. */
+  opening: { target: -0.05, tall: 3.2, wide: 1.32, height: 0.9 },
+  /** Le sapin seul, posé sur la glace. */
+  tree: { target: 0.905, tall: 2.2, wide: 1.24, height: 0.8 },
+};
