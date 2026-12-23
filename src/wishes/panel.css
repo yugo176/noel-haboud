@@ -1,0 +1,488 @@
+/* Le panneau des vœux : une plaque de glace, posée en bas de l'image. */
+.voeu-zone {
+  --voeu-encre: #eaf1ff;
+  --voeu-doux: #cedaf0;
+  --voeu-or: #ffcf87;
+  --voeu-nuit: #0a1428;
+  position: fixed;
+  left: 0;
+  z-index: 10;
+  container: voeu / size;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  /* La partie visible de la page, sans le clavier du téléphone : le script la mesure. */
+  top: var(--voeu-decale, 0px);
+  height: var(--voeu-haut, 100dvh);
+  pointer-events: none;
+}
+.voeu-panneau {
+  --voeu-ecart: 16px;
+  --voeu-cote: 18px;
+  /* La marge de sécurité du bas ne sert plus quand le clavier la recouvre déjà. */
+  --voeu-bas: max(var(--voeu-ecart), env(safe-area-inset-bottom, 0px) - var(--voeu-couvert, 0px));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100vw - 32px);
+  max-height: calc(100% - var(--voeu-ecart) - var(--voeu-bas));
+  margin: 0 max(var(--voeu-ecart), env(safe-area-inset-right, 0px)) var(--voeu-bas) max(var(--voeu-ecart), env(safe-area-inset-left, 0px));
+  border: 1px solid rgb(190 215 255 / 0.18);
+  border-radius: 18px;
+  background: rgb(10 20 40 / 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--voeu-encre);
+  font: 400 16px/24px Bricolage, system-ui, sans-serif;
+  text-shadow: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.voeu-ouvert .voeu-panneau {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+.voeu-panneau [hidden] {
+  display: none;
+}
+/*
+ * Aucune transition venue de la page : un champ encore caché, même un centième de seconde, refuserait la main.
+ * Pas de zoom à deux doigts non plus : une fois le panneau fermé, la scène ne permettrait plus de le défaire.
+ */
+.voeu-zone * {
+  transition: none;
+  touch-action: pan-y;
+}
+.voeu-panneau ::selection {
+  background: rgb(255 207 135 / 0.3);
+}
+
+/*
+ * Champs et boutons. Le préfixe .voeu-panneau les met à l'abri des règles générales de la page.
+ * Le bord transparent réapparaît si le visiteur impose ses propres couleurs.
+ */
+.voeu-panneau :is(button, input, textarea) {
+  appearance: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: none;
+}
+.voeu-panneau button {
+  flex: none;
+  cursor: pointer;
+}
+.voeu-panneau :focus-visible {
+  outline: 2px solid var(--voeu-or);
+  outline-offset: 3px;
+}
+.voeu-panneau :is(input, textarea):focus-visible {
+  outline-offset: -1px;
+}
+
+/* La croix et la flèche sont faites de simples bordures. */
+.voeu-panneau .voeu-fermer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  color: var(--voeu-doux);
+}
+.voeu-fermer::before,
+.voeu-fermer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 19px;
+  border-top: 1.5px solid;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.voeu-fermer::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* Écrire. Quand la place manque, c'est la zone de texte qui cède : le bouton reste toujours visible. */
+.voeu-ecrire {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 22px var(--voeu-cote) 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.voeu-titre {
+  flex: none;
+  max-width: 9.2em; /* le titre passe à la ligne après « vœu » */
+  font: 400 min(33px, 8.3vw) / 1.12 Basteleur, Georgia, serif;
+}
+.voeu-panneau :is(.voeu-texte, .voeu-prenom) {
+  background: rgb(190 215 255 / 0.07);
+  caret-color: var(--voeu-or);
+}
+.voeu-panneau ::placeholder {
+  color: var(--voeu-doux);
+  opacity: 1;
+}
+/* Un prénom proposé par le navigateur garde nos couleurs, au lieu d'un fond clair. */
+.voeu-prenom:autofill {
+  -webkit-text-fill-color: var(--voeu-encre);
+  transition: background-color 0s 999999s;
+}
+.voeu-panneau .voeu-texte {
+  flex: 0 1 128px;
+  width: 100%;
+  min-height: 70px;
+  margin-top: 14px;
+  padding: 11px 13px;
+  font-size: 18px;
+  line-height: 26px;
+  resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(190 215 255 / 0.3) transparent;
+}
+.voeu-sous {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  min-height: 20px;
+  margin: 5px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.voeu-souci {
+  color: #ffc2b3;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.voeu-reste {
+  flex: none;
+  margin-left: auto;
+  color: var(--voeu-or);
+  font-variant-numeric: tabular-nums;
+}
+/* Une erreur prend toute la ligne ; la lettre suivante l'efface et ramène le compteur. */
+.voeu-souci:not(:empty) + .voeu-reste {
+  display: none;
+}
+.voeu-pied {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 10px;
+}
+.voeu-signe {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--voeu-doux);
+}
+.voeu-panneau .voeu-prenom {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 11px;
+  color: var(--voeu-encre);
+  text-overflow: ellipsis;
+}
+.voeu-note {
+  flex: 1 1 7.5em;
+  color: var(--voeu-doux);
+  font-size: 14px;
+  line-height: 19px;
+  text-wrap: balance;
+}
+.voeu-panneau :is(.voeu-confier, .voeu-autre) {
+  height: 50px;
+  margin-left: auto;
+  padding: 0 var(--voeu-cote);
+  border-radius: 25px;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.voeu-panneau .voeu-confier {
+  min-width: calc(7.95em + 2 * var(--voeu-cote)); /* la largeur ne change pas pendant l'envoi */
+  background: var(--voeu-or);
+  color: var(--voeu-nuit);
+}
+.voeu-panneau .voeu-confier[aria-disabled='true'] {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+/* Le vœu est parti : une petite lumière descend à côté du message. */
+.voeu-fait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 112px;
+  padding: 20px 56px 20px 18px;
+  font: 400 min(25px, 5.5vw) / 1.32 Basteleur, Georgia, serif;
+}
+.voeu-fait::before {
+  content: '';
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: radial-gradient(closest-side, var(--voeu-or) 14%, rgb(255 207 135 / 0.32) 24%, rgb(255 207 135 / 0.1) 55%, transparent);
+}
+
+/* Lire. */
+.voeu-lire {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 42px var(--voeu-cote) 20px;
+}
+/*
+ * Accents et queues de lettres débordent un peu de leur ligne : sans ces marges, ils seraient coupés.
+ * En bas, le vœu arrive 10 px trop bas puis remonte : sans cette place, une barre de défilement clignoterait.
+ */
+.voeu-page {
+  min-height: 0;
+  margin: 0 -2px -10px;
+  padding: 3px 2px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+/* Plus le vœu est court, plus il est grand. */
+.voeu-mots {
+  font: 400 max(22px, 33px - var(--voeu-lettres) * 0.07px) / 1.24 Basteleur, Georgia, serif;
+  text-wrap: balance;
+}
+.voeu-de {
+  margin-top: 14px;
+  color: var(--voeu-doux);
+}
+.voeu-qui {
+  color: var(--voeu-encre);
+  font-weight: 600;
+}
+.voeu-qui + time::before {
+  content: '·';
+  margin: 0 7px;
+}
+.voeu-suite {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 22px;
+}
+.voeu-panneau .voeu-avant {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-color: rgb(190 215 255 / 0.3);
+  border-radius: 50%;
+  color: var(--voeu-encre);
+}
+.voeu-avant::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: solid;
+  border-width: 0 0 1.75px 1.75px;
+  transform: translateX(2px) rotate(45deg);
+}
+.voeu-panneau .voeu-autre {
+  border-color: rgb(255 207 135 / 0.7);
+  color: var(--voeu-or);
+}
+
+.voeu-voix {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sur un téléphone, 140 lettres tiennent sur cinq lignes ; sur un grand écran, la plaque va dans le coin. */
+@media (max-width: 480px) {
+  .voeu-panneau .voeu-texte {
+    flex-basis: 154px;
+  }
+}
+@media (min-width: 720px) {
+  .voeu-zone {
+    justify-content: flex-end;
+  }
+  .voeu-panneau {
+    --voeu-ecart: 24px;
+    --voeu-cote: 24px;
+  }
+}
+
+/* Clavier ouvert ou fenêtre basse : tout se resserre. */
+@container voeu (max-height: 480px) {
+  .voeu-panneau {
+    --voeu-ecart: 8px;
+    --voeu-cote: 18px;
+  }
+  .voeu-panneau .voeu-fermer {
+    top: 4px;
+    right: 4px;
+  }
+  .voeu-ecrire {
+    padding-top: 4px;
+    padding-bottom: 12px;
+  }
+  .voeu-titre {
+    max-width: none;
+    font-size: min(24px, 5.7vw);
+    line-height: 44px;
+  }
+  .voeu-panneau .voeu-texte {
+    min-height: 44px;
+    margin-top: 2px;
+    padding-block: 8px;
+  }
+  .voeu-sous {
+    margin: 4px 0;
+  }
+  .voeu-pied {
+    row-gap: 10px;
+  }
+  .voeu-panneau :is(.voeu-confier, .voeu-autre) {
+    height: 46px;
+  }
+  .voeu-panneau .voeu-avant {
+    width: 46px;
+    height: 46px;
+  }
+  .voeu-lire {
+    padding-top: 34px;
+    padding-bottom: 12px;
+  }
+  .voeu-mots {
+    font-size: max(20px, 28px - var(--voeu-lettres) * 0.06px);
+  }
+  .voeu-de {
+    margin-top: 8px;
+  }
+  .voeu-suite {
+    margin-top: 12px;
+  }
+}
+
+/* Presque plus de place : le titre s'efface, mais on dit toujours que le vœu sera visible par tous. */
+@container voeu (max-height: 290px) {
+  .voeu-panneau {
+    --voeu-ecart: 4px;
+  }
+  .voeu-ecrire {
+    padding: 5px 12px;
+  }
+  .voeu-titre {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .voeu-panneau .voeu-texte {
+    margin-top: 0;
+    padding-right: 48px;
+  }
+  .voeu-panneau .voeu-fermer {
+    top: 5px;
+    right: 12px;
+  }
+  .voeu-sous {
+    min-height: 0;
+    margin: 2px 0;
+  }
+  .voeu-pied {
+    row-gap: 4px;
+  }
+  .voeu-note {
+    line-height: 17px;
+  }
+  /* Une erreur prend la place de cette phrase, déjà lue. */
+  .voeu-sous:has(.voeu-souci:not(:empty)) + .voeu-pied .voeu-note {
+    display: none;
+  }
+  .voeu-panneau .voeu-confier {
+    height: 44px;
+  }
+}
+/* Téléphone couché : le prénom et le bouton tiennent sur la même ligne, la phrase passe au-dessus. */
+@container voeu (max-height: 290px) and (min-width: 480px) {
+  .voeu-signe {
+    flex: 1 1 0;
+  }
+  .voeu-note {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+@media (hover: hover) {
+  .voeu-panneau .voeu-confier:hover {
+    background: #ffdca6;
+  }
+  .voeu-panneau .voeu-fermer:hover {
+    color: var(--voeu-encre);
+  }
+  .voeu-panneau :is(.voeu-avant, .voeu-autre):hover {
+    background: rgb(190 215 255 / 0.09);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voeu-panneau {
+    transform: translateY(16px);
+    transition: opacity 0.24s ease-in, transform 0.24s ease-in, visibility 0s 0.24s;
+  }
+  .voeu-ouvert .voeu-panneau {
+    transform: none;
+    transition: opacity 0.45s ease-out, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .voeu-mots,
+  .voeu-de {
+    animation: voeu-remonte 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .voeu-de {
+    animation-delay: 0.12s;
+  }
+  .voeu-fait::before {
+    animation: voeu-descend 2.4s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .voeu-panneau .voeu-confier[aria-disabled='true'] {
+    animation: voeu-souffle 0.9s ease-in-out infinite alternate;
+  }
+}
+@keyframes voeu-remonte {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(10px);
+  }
+}
+@keyframes voeu-descend {
+  from {
+    opacity: 0;
+    transform: translateY(-26px) scale(1.5);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes voeu-souffle {
+  to {
+    opacity: 0.55;
+  }
+}
