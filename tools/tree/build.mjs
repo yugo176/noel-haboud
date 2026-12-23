@@ -150,20 +150,29 @@ slots.forEach((slot, id) => {
   };
   const put = (p) => { const q = rot(p); return [q[0] * s, q[1] * s + slot.y, q[2] * s]; };
   const first = needles.length;
+  const alive = [], dead = [], twigs = [];
+  const nearest = (list, p) => list.reduce((m, q) => Math.min(m, (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2), 9);
+  const lost = (p) => dead.length > 0 && nearest(dead, p) < nearest(alive, p);
+  const laid = u.tubes.map((t) => ({ main: t.main, rings: t.rings.map((r) => ({ p: put(r.p), r: r.r * s })) }));
+  laid.sort((a, b) => b.main - a.main || Math.hypot(a.rings[0].p[0], a.rings[0].p[2]) - Math.hypot(b.rings[0].p[0], b.rings[0].p[2]));
+  for (const { main, rings } of laid) {
+    // Près de la cime, on coupe ce qui dépasse du cône. En bas, ce qui passe sous la neige.
+    let end = !main && lost(rings[0].p) ? 0 : rings.findIndex(({ p }) => p[1] < ground(p[0], p[2]) - 0.004 || (p[1] > 1.5 && Math.hypot(p[0], p[2]) > 0.06 + 0.46 * (P.height - p[1])));
+    if (end < 0) end = rings.length;
+    rings.forEach(({ p }, i) => (i < end ? alive : dead).push(p));
+    if (end > 1) twigs.push({ main, branch: id, rings: rings.slice(0, end) });
+  }
+  tubes.push(...twigs);
   for (const n of u.needles) {
     const b = put(n.b), t = put(n.t);
     // Ce qui passe sous la neige de l'îlot n'existe pas : sinon des bouts en ressortent, sans branche.
     if ((b[1] + t[1]) / 2 < ground((b[0] + t[0]) / 2, (b[2] + t[2]) / 2) + 0.012) continue;
     // Près de la cime, rien ne dépasse du cône : la pointe reste fine.
     if (Math.hypot(t[0], t[2]) > 0.075 + 0.46 * (P.height - t[1]) + 0.05 * rnd() && t[1] > 1.5) continue;
+    if (lost(b)) continue;
     const d = sub(t, b);
     const l = len(d);
     needles.push({ b, d: [d[0] / l, d[1] / l, d[2] / l], l, side: unit(rot(n.s)), branch: id });
-  }
-  for (const t of u.tubes) {
-    const rings = t.rings.map((r) => ({ p: put(r.p), r: r.r * s }));
-    const end = rings.findIndex(({ p }) => p[1] > 1.5 && Math.hypot(p[0], p[2]) > 0.06 + 0.46 * (P.height - p[1]));
-    if (end !== 0 && end !== 1) tubes.push({ main: t.main, branch: id, rings: end < 0 ? rings : rings.slice(0, end) });
   }
   branches.push({ ...slot, first, count: needles.length - first });
 });
@@ -408,15 +417,16 @@ const garland = (y0, y1, step, rise, depth, inner, phase) => {
   let a = phase, y = y0;
   while (y < y1) {
     const t = (y - y0) / (y1 - y0), wob = (noise(a * 1.7, 3, phase) - 0.5) * 0.09;
+    const deep = depth * lerp(0.3, 1, smooth(0.7, 1.5, y));
     let best = -9, by = y;
     for (let k = -3; k <= 3; k++) { // la corde repose sur le dessus d'une branche
-      const yy = y + wob + k * 0.017, r = skin(yy, a, depth);
+      const yy = y + wob + k * 0.017, r = skin(yy, a, deep);
       const sc = dens.at(Math.cos(a) * r * 0.97, yy - 0.03, Math.sin(a) * r * 0.97) - dens.at(Math.cos(a) * r * 0.97, yy + 0.03, Math.sin(a) * r * 0.97) - Math.abs(k) * 0.25;
       if (sc > best) { best = sc; by = yy; }
     }
-    const r = skin(by, a, depth) * inner;
+    const r = skin(by, a, deep) * inner;
     path.push([a, by, Math.max(r, 0.035)]);
-    const ds = step;
+    const ds = step * lerp(1, 1.3, smooth(1.7, 2.3, y));
     a += ds / Math.max(r, 0.09);
     y += (lerp(rise[0], rise[1], t) * ds) / (2 * Math.PI * Math.max(r, 0.09));
   }
@@ -429,7 +439,7 @@ const garland = (y0, y1, step, rise, depth, inner, phase) => {
   wires.push(pts);
   pts.forEach((p) => bulbs.push(p));
 };
-garland(0.22, P.height - 0.05, 0.095, [0.165, 0.12], 0.42, 1, 0.4);
+garland(0.22, P.height - 0.05, 0.095, [0.135, 0.12], 0.42, 1, 0.4);
 garland(0.34, P.height - 0.35, 0.145, [0.30, 0.2], 0.9, 0.62, 2.1);
 log('ampoules', bulbs.length);
 

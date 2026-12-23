@@ -11,14 +11,16 @@ export interface Quality {
   slices: boolean;
   /** Durée d'une image de rotation, comparée au niveau PROBE. */
   cost: number;
+  /** Densité la plus basse acceptée : sur un très grand écran, une machine modeste garde de la marge. */
+  floor: number;
 }
 
 export const LEVELS: Quality[] = [
-  { pixels: 0.7e6, inner: 0.16e6, outer: 0.27e6, detail: 0.4, slices: true, cost: 0.68 },
-  { pixels: 1.0e6, inner: 0.3e6, outer: 0.52e6, detail: 0.5, slices: true, cost: 0.85 },
-  { pixels: 1.4e6, inner: 0.54e6, outer: 0.9e6, detail: 0.6, slices: true, cost: 1 },
-  { pixels: 2.2e6, inner: 1.34e6, outer: 1.86e6, detail: 0.85, slices: true, cost: 2 },
-  { pixels: 3.6e6, inner: 3.6e6, outer: 3.6e6, detail: 1, slices: false, cost: 4 },
+  { pixels: 0.7e6, inner: 0.16e6, outer: 0.27e6, detail: 0.4, slices: true, cost: 0.68, floor: 0.36 },
+  { pixels: 1.0e6, inner: 0.3e6, outer: 0.52e6, detail: 0.5, slices: true, cost: 0.85, floor: 0.45 },
+  { pixels: 1.4e6, inner: 0.54e6, outer: 0.9e6, detail: 0.6, slices: true, cost: 1, floor: 0.52 },
+  { pixels: 2.2e6, inner: 1.34e6, outer: 1.86e6, detail: 0.85, slices: true, cost: 2, floor: 0.6 },
+  { pixels: 3.6e6, inner: 3.6e6, outer: 3.6e6, detail: 1, slices: false, cost: 4, floor: 0.6 },
 ];
 export const PROBE = 2;
 
@@ -32,20 +34,26 @@ export function levelFor(ms: number, at = PROBE): number {
 export const partFor = (budget: number, pixels: number): number => Math.min(1, Math.sqrt(budget / pixels));
 
 /** Densité de pixels de l'écran, sans dépasser le budget du niveau. */
-export const densityFor = (q: Quality, w: number, h: number, device: number): number => Math.min(device, Math.max(0.6, Math.sqrt(q.pixels / (w * h))));
+export const densityFor = (q: Quality, w: number, h: number, device: number): number => Math.min(device, Math.max(q.floor, Math.sqrt(q.pixels / (w * h))));
 
 /** Surveille la cadence pendant les mouvements et signale quand il faut baisser d'un cran. */
 export class Watch {
   private slow = 0;
   private seen = 0;
+  /** Rythme de l'écran, appris quand il n'y a presque rien à dessiner : un téléphone économe peut plafonner à 30 images par seconde. */
+  private beat = 16.7;
+
+  learn(ms: number) {
+    if (ms < 60) this.beat += Math.sign(ms - this.beat) * 0.5;
+  }
 
   /** Renvoie vrai si trop d'images récentes ont été en retard. */
   tick(ms: number, moving: boolean): boolean {
     if (!moving || ms > 250) return false;
     this.seen++;
-    if (ms > 23) this.slow++;
+    if (ms > Math.max(23, this.beat * 1.4)) this.slow++;
     if (this.seen < 50) return false;
-    const bad = this.slow > 18;
+    const bad = this.slow > 10;
     this.seen = this.slow = 0;
     return bad;
   }

@@ -64,6 +64,14 @@ export class Story {
     this.idle = 0;
   }
 
+  /** Reprend une histoire déjà jouée : le sapin est allumé. */
+  resume() {
+    this.front = this.depth = 9;
+    this.snow = 1;
+    set('montee', 1);
+    set('phase', 'allume');
+  }
+
   /** Rejoue l'histoire depuis le début. */
   again() {
     this.front = -1;

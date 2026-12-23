@@ -48,7 +48,9 @@ export function wireGeometry(tree: TreeFile): T.BufferGeometry {
       const u = i / steps;
       const p = curve.getPoint(u);
       const d = curve.getTangent(u);
-      p.y -= 0.012 * Math.abs(Math.sin(u * (n - 1) * Math.PI)) + 0.007;
+      const k = Math.min(n - 2, Math.floor(u * (n - 1)));
+      const gap = P(k).distanceTo(P(k + 1));
+      p.y -= Math.min(0.07, 0.006 + 0.9 * gap * gap) * Math.abs(Math.sin(u * (n - 1) * Math.PI)) + 0.007;
       for (const s of [-1, 1]) {
         pos.push(p.x, p.y, p.z, s * 0.0022);
         dir.push(d.x, d.y, d.z, 0.4);
@@ -81,8 +83,8 @@ export const PALETTES: Palette[] = [
     balls: [
       { color: [0.62, 0.01, 0.018], finish: 0, share: 0.34 },
       { color: [0.44, 0.006, 0.014], finish: 1, share: 0.22 },
-      { color: [0.95, 0.56, 0.15], finish: 0, share: 0.22 },
-      { color: [0.86, 0.47, 0.11], finish: 2, share: 0.22 },
+      { color: [1.0, 0.63, 0.18], finish: 0, share: 0.22 },
+      { color: [0.92, 0.55, 0.14], finish: 2, share: 0.22 },
     ],
   },
 ];
@@ -134,26 +136,28 @@ ${NOISE}${LIGHT}
 vec3 night(vec3 R){ // ce que la boule voit autour d'elle : ciel, lisière, glace
   vec3 c=mix(vec3(.030,.055,.12),vec3(.006,.012,.036),smoothstep(.02,.8,R.y)); c=mix(vec3(.007,.012,.024),c,smoothstep(-.08,.26,R.y+.10*n2(vec2(atan(R.z,R.x)*7.,1.))));
   return mix(vec3(.013,.022,.048),c,smoothstep(-.42,.02,R.y)); }
-float lamp(vec3 P,vec3 R,vec3 l,float sharp){ vec3 d=l-P; float q=dot(d,d); return pow(max(0.,dot(R,d/sqrt(q))),sharp)*min(1.,.012/q); }
+float lamp(vec3 P,vec3 R,vec3 l,float sharp){ vec3 d=l-P; float q=dot(d,d); return pow(max(0.,dot(R,d/sqrt(q))),sharp)*min(1.,.030/q); }
 /** Vers le bas, la boule voit le sapin déjà allumé sous la glace. */
 float under(vec3 P,vec3 R){ if(R.y>-.02) return 0.; float t=max(-P.y/R.y,-dot(P.xz,R.xz)/max(dot(R.xz,R.xz),1e-4)); vec3 p=P+R*t; float r=1.05*clamp(1.+p.y/2.75,0.,1.); return smoothstep(r+.35,r*.3,length(p.xz)); }
 void main(){
-  vec3 D=normalize(vP-uEye),oc=uEye-vB.xyz; float b=dot(oc,D),h=b*b-dot(oc,oc)+vB.w*vB.w; if(h<0.) discard;
-  float t=-b-sqrt(h); vec3 P=uEye+D*t,N=(P-vB.xyz)/vB.w; vec4 cl=uVP*vec4(P.x,P.y*uMir,P.z,1.); gl_FragDepth=clamp(cl.z/cl.w*.5+.5,0.,1.);
+  vec3 D=normalize(vP-uEye),oc=vP-vB.xyz; float b=dot(oc,D); vec3 m=oc-b*D; float h=vB.w*vB.w-dot(m,m); if(h<0.) discard;
+  float t=-b-sqrt(h); vec3 P=vP+D*t,N=(P-vB.xyz)/vB.w; vec4 cl=uVP*vec4(P.x,P.y*uMir,P.z,1.); gl_FragDepth=clamp(cl.z/cl.w*.5+.5,0.,1.);
   float fin=vCol.w; vec3 col=vCol.rgb,V=-D;
   if(fin>1.5){ vec3 q=floor(N*26.); N=normalize(N+.55*(vec3(h1(q),h1(q+5.3),h1(q+9.1))-.5)); }
-  vec3 R=reflect(D,N); float nv=max(0.,dot(N,V)),F=pow(1.-nv,5.);
+  vec3 R=reflect(D,N); float nv=clamp(dot(N,V),0.,1.),F=pow(1.-nv,5.);
   vec3 Nd=normalize(vec3(vB.x,0.,vB.z)); float inside=smoothstep(.25,-.45,dot(R,Nd)); // côté sapin : sombre et vert
   float sh=moonVis(P+N*.006,uJ2);
   float sharp=fin<.5?1.:fin<1.5?.12:.5;
   vec3 env=mix(night(R),vec3(.006,.013,.009),inside*.85);
   if(fin>.5&&fin<1.5) env=mix(vec3(.018,.030,.066),vec3(.006,.010,.012),inside*.8);
-  vec3 spec=mix(col,vec3(1.),.06+.80*F),cool=mix(col*vec3(1.75,.92,.85),vec3(1.),.05+.80*F);
-  float ml=max(0.,dot(R,uMoonL)); vec3 S=env*cool*1.7+cool*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*vec3(1.75,.92,.85)*(uAmb*(.5+.5*N.y)*.22+uMoonC*sh*max(0.,dot(N,uMoonL))*.12);
-  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,520.,sharp);
+  float gold=smoothstep(.15,.45,col.g); vec3 tint=mix(vec3(1.75,.92,.85),vec3(1.64,1.0,.66),gold),amber=mix(vec3(1.),vec3(1.,1.16,1.1),gold);
+  vec3 spec=mix(col*amber,vec3(1.),.06+.80*F),cool=mix(col*tint,vec3(1.),.05+.80*F);
+  float ml=max(0.,dot(R,uMoonL)); vec3 S=env*cool*1.7+cool*uMoonC*sh*(pow(ml,mix(24.,900.,sharp))*mix(.5,9.,sharp))+col*tint*(uAmb*(.5+.5*N.y)*.22+uMoonC*sh*max(0.,dot(N,uMoonL))*.12);
+  vec4 L=warmAt(P+N*.03); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3)); float e=mix(26.,uMir<0.?60.:520.,sharp);
   float k=lamp(P,R,l0,e)+lamp(P,R,l1,e)+lamp(P,R,l2,e)+lamp(P,R,l3,e);
   vec3 q=R*7.+vB.xyz*31.; vec3 c=fract(q)-.5; float far=smoothstep(.16,.02,length(c))*step(.72,h1(floor(q)))*inside; // guirlandes plus lointaines
-  vec3 G=col*uWarm*L.x*uK*(.10+.22*nl)+spec*vec3(1.,.74,.42)*(k*mix(.9,16.,sharp)+far*.55*sharp)+spec*vec3(1.,.55,.22)*L.x*uK*.10*(1.-.5*nv);
+  float seen=warmAt(P+R*.16).x*mix(.35,1.,inside);
+  vec3 G=col*amber*uWarm*L.x*uK*(.10+.22*nl)*mix(1.,.40,sharp)+spec*vec3(1.,.74,.42)*(k*mix(.9,uMir<0.?1.85:16.,sharp)+far*1.6*sharp)+spec*vec3(1.,.55,.22)*uK*mix(L.x*.10*(1.-.5*nv),seen*.30,sharp);
   float cap=uSnow*step(.35,fract(vB.x*91.7))*smoothstep(.80,.88,N.y+.16*(n3(P*55.)-.5)+.10*(n3(P*140.)-.5)+.05*fract(vB.z*57.)); // un peu de neige sur le dessus
   if(cap>0.){ vec3 a=vec3(.80,.85,.92); S=mix(S,a*(uAmb*.85+uMoonC*max(0.,dot(N,uMoonL))*sh*.8),cap); G=mix(G,vec3(.9,.8,.62)*uWarm*L.x*nl*uK*.6,cap); }
   if(uMir<0.) put(S,G);
@@ -247,7 +251,7 @@ float bar(float d,float w){ return 1.-smoothstep(w*.75,w,d); }
 void main(){ vec3 V=normalize(uEye-vP),N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 R=reflect(-V,N); float sh=moonVis(vP+N*.01,uJ2);
   float frame=max(bar(vL.x,.0062),max(bar(vL.y,.0032),bar(vL.z,.0022)));
   vec2 k=vec2(length(vP.xz),vP.y-uStar); float d2=dot(k,k),side=.5+.5*dot(N,normalize(vec3(V.z,.55,-V.x)));
-  vec3 sky=mix(vec3(.040,.066,.135),vec3(.008,.015,.045),smoothstep(-.1,.8,R.y)); float moon=max(0.,dot(R,uMoonL)),fr=pow(1.-max(0.,dot(N,V)),4.);
+  vec3 sky=mix(vec3(.040,.066,.135),vec3(.008,.015,.045),smoothstep(-.1,.8,R.y)); float moon=max(0.,dot(R,uMoonL)),fr=pow(max(0.,1.-max(0.,dot(N,V))),4.);
   // Éteinte : verre sombre où passe la lune, armature d'or pâle.
   vec3 glass=vec3(.010,.013,.022)+sky*(.55+1.2*fr)*(.45+.9*side)+uMoonC*sh*pow(moon,18.)*.55;
   vec3 metal=vec3(1.75,.72,.26)*(sky*(1.1+1.6*side)+uMoonC*sh*pow(moon,8.)*.35);

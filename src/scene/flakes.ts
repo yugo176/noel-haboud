@@ -33,7 +33,7 @@ void main(){ q=aQ; float v=.55+.9*aR.w; vec3 p=vec3(aR.x,fract(aR.y-uFall*v*.055
   p.x+=.16*sin(uFall*.55*v+aR.z*40.)+.05*sin(uFall*1.7+aR.x*70.); p.z+=.14*cos(uFall*.47*v+aR.x*37.);
   float d=length(uEye-p); vec3 V=(uEye-p)/d,X=normalize(cross(vec3(0,1,0),V)),Y=cross(V,X); float r=.0034+.0052*aR.w*aR.w; float rp=max(r,uPx*d*.8);
   // Les flocons très proches deviennent de grands disques flous.
-  float blur=clamp((2.1-d)/1.6,0.,1.); rp*=1.+blur*3.2; vA=(r*r)/(rp*rp)*mix(1.,2.4,blur)*smoothstep(.35,.9,d)*.92;
+  float blur=clamp((2.1-d)/1.6,0.,1.); rp*=1.+blur*3.2; vA=(r*r)/(rp*rp)*mix(1.,2.4,blur)*smoothstep(.35,.9,d)*smoothstep(.02,.15,p.y)*.92;
   vec4 l=textureLod(uL,(p-vec3(-1.5,-.1,-1.5))/vec3(3.,3.2,3.),0.); float on=smoothstep(uFront+.05,uFront-.1,p.y);
   float rr=length(p.xz); vC=vec3(.40,.50,.72)*.62+vec3(1.,.62,.30)*on*(min(l.x*uK*1.6,1.6)+.30*exp(-rr*rr*.55));
   gl_Position=uCam*vec4(p+(X*aQ.x+Y*aQ.y)*rp,1.); vZ=gl_Position.z/gl_Position.w*.5+.5; }`,

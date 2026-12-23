@@ -2,7 +2,7 @@ import * as T from 'three';
 
 /** Caméra qui tourne autour du sapin, avec de l'inertie et des limites douces. */
 export class Orbit {
-  angle = 0.5;
+  angle = -0.45;
   height = 0.8;
   zoom = 1;
   /** Hauteur visée et champ, pour les cadrages de l'histoire. */

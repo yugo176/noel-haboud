@@ -94,7 +94,7 @@ function lisiere(r: T.WebGLRenderer, atlas: T.Texture, radius: number, trees: nu
       if (t.a + wrap < -0.05 || t.a + wrap > 1.05) continue;
       const w = (t.h * t.thin * (CELL[0] / CELL[1])) / 2 / (radius * Math.PI * 2);
       A.push(t.a + wrap, t.y / height, w * t.flip, t.h / height);
-      B.push(Math.floor((((t.a % 1) + 1) % 1) * VIEWS), t.d, rnd(), 0);
+      B.push(Math.floor((((t.a + 0.5) % 1) + 1) % 1 * VIEWS), t.d, rnd(), 0);
     }
   g.setAttribute('aA', new T.InstancedBufferAttribute(new Float32Array(A), 4));
   g.setAttribute('aB', new T.InstancedBufferAttribute(new Float32Array(B), 4));

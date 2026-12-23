@@ -21,7 +21,7 @@ export function install(stage: Stage, sound: Sound) {
     const k = Math.min(innerWidth / w, innerHeight / h);
     canvas.style.width = `${w * k}px`;
     canvas.style.height = `${h * k}px`;
-    Object.assign(orbit, { zoom: 1, angle: 0.5, ...FRAMES.tree, ...o });
+    Object.assign(orbit, { zoom: 1, angle: -0.45, ...FRAMES.tree, ...o });
     Object.assign(orbit, { wantZoom: orbit.zoom, path: null });
     pipe.lit.uFront.value = front;
     pipe.lit.uBelow.value.set(-9, depth);

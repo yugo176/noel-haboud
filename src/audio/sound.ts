@@ -2,11 +2,12 @@ import { get, on, set, type Phase } from '../state';
 import { SCORE } from './score';
 
 const FOLDER = '/audio/';
+const FILES = ['musique', 'glace', 'clochette', 'verre', 'vent'];
 const MEMORY = 'sapin-son';
 const OPEN = 20_000; // hertz : tout passe
 const ICE = 320; // sous la glace, avant que la lumière monte
 const UNDER = 500; // quand on regarde depuis l'autre côté
-const TAIL = 6; // secondes de fondu à la fin du morceau, avant de le reprendre
+const TAIL = 2; // secondes de fondu au bout du fichier : assez court pour ne pas manger le dernier accord
 const OUT = 0.8; // le limiteur remonte tout d'un cinquième : on baisse d'autant avant lui
 const VOICES = 6; // sons brefs en même temps
 const GAP = 0.06; // secondes entre deux fois le même son
@@ -31,7 +32,7 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const plays = (phase: Phase) => phase === 'montee' || phase === 'allume';
 
 /** Fréquence que la glace laisse passer : elle s'ouvre peu à peu, et tout à fait quand l'étoile s'allume. */
-export const cutoff = (montee: number) => ICE * (OPEN / ICE) ** (clamp(montee) ** 2);
+export const cutoff = (montee: number) => ICE * (OPEN / ICE) ** clamp(montee);
 
 /** La même en centièmes de demi-ton, comme l'oreille compte : un filtre glisse alors aussi vite dans les graves que dans les aigus. */
 export const cents = (hertz: number) => 1200 * Math.log2(hertz / OPEN);
@@ -104,9 +105,13 @@ export class Sound {
   private voices: Voice[] = [];
   private desk: ReturnType<typeof plug> | null = null;
   private awake = false;
+  private list?: Promise<Record<string, number>>;
   private asked = false;
   private blessed = false;
   private nap?: ReturnType<typeof setTimeout>;
+  // Quand la montée a commencé, et la dernière fois que la lumière a bougé.
+  private began = 0;
+  private moved = 0;
 
   constructor() {
     if (safely(() => localStorage.getItem(MEMORY)) === 'non') set('son', false);
@@ -117,15 +122,18 @@ export class Sound {
       this.follow(phase === 'silence' ? 0.15 : phase === 'ouverture' ? 2 : 0.3);
       if (phase === 'silence') this.crack();
       else if (phase === 'montee') {
+        this.began = this.moved = performance.now();
         this.music.pause();
-        this.music.currentTime = SCORE.start;
         this.tend();
       } else if (phase === 'allume') {
         this.hit('clochette', { level: 0.5, pan: -0.15 });
         this.hit('verre', { level: 0.35, pan: 0.25 }, 0.45);
       }
     });
-    on('montee', () => this.follow(0.25));
+    on('montee', () => {
+      this.moved = performance.now();
+      this.follow(0.25);
+    });
     on('dessous', (under) => this.slide(this.desk?.under.detune, under ? cents(UNDER) : 0, 1.5));
     on('son', (son, before) => {
       if (son === before) return;
@@ -170,20 +178,24 @@ export class Sound {
     if (get('phase') !== 'silence') this.hit(name, hit);
   }
 
-  /** Rien n'est demandé avant que la page soit prête, ni tant qu'on ne veut pas de son. */
+  /** Rien n'est demandé avant que la page soit prête. Son coupé, on ne lit que la liste : sans elle, pas de bouton pour le remettre. */
   private async load() {
-    if (this.asked || get('phase') === 'chargement' || !get('son')) return;
+    if (get('phase') === 'chargement') return;
+    this.list ??= fetch(`${FOLDER}liste.json`).then((r) => r.json()).catch(() => ({}));
+    const list = await this.list;
+    const files = FILES.filter((name) => list[name]);
+    set('audible', files.length > 0);
+    if (this.asked || !get('son')) return;
     this.asked = true;
-    const list: Record<string, number> = await fetch(`${FOLDER}liste.json`).then((r) => r.json()).catch(() => ({}));
-    if (list.musique) {
-      this.music.src = `${FOLDER}musique.m4a`;
-      set('audible', true);
-      this.tend();
-    }
     const decoder = new OfflineAudioContext(2, 1, 48_000);
-    for (const name of ['glace', 'clochette', 'verre', 'vent']) {
-      if (!list[name]) continue;
-      fetch(`${FOLDER}${name}.m4a`).then((r) => r.arrayBuffer()).then((file) => decoder.decodeAudioData(file)).then((buffer) => {
+    for (const name of files) {
+      const url = `${FOLDER}${name}.m4a`;
+      if (name === 'musique') {
+        this.music.src = url;
+        this.tend();
+        continue;
+      }
+      fetch(url).then((r) => r.arrayBuffer()).then((file) => decoder.decodeAudioData(file)).then((buffer) => {
         this.sounds.set(name, buffer);
         this.blow();
       }).catch(() => {});
@@ -222,6 +234,8 @@ export class Sound {
   /** La musique tourne seulement quand on doit l'entendre. Arrivée au bout, ou arrêtée par le téléphone, elle repart. */
   private tend() {
     if (!this.awake || !plays(get('phase')) || !this.music.paused) return;
+    // Pendant la montée, elle rejoint la lumière là où elle en est : l'étoile doit s'allumer sur sa note.
+    if (get('phase') === 'montee') this.music.currentTime = SCORE.start + (this.moved - this.began) / 1000;
     this.music.play().then(() => this.slide(this.desk?.tape.gain, 1, this.rise)).catch(() => {});
   }
 

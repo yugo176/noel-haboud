@@ -14,6 +14,23 @@ import { gestures } from './ui/pointer';
 
 const STAR = 2.75; // hauteur de l'étoile
 
+/** Petite mémoire de l'onglet, muette si le navigateur la refuse. */
+const recall = (key: string) => {
+  try {
+    return sessionStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+};
+const remember = (key: string, value: string) => {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Navigation privée : tant pis.
+  }
+};
+const losses = () => Number(recall('sapin-pannes')) || 0;
+
 /** La scène : elle dessine, écoute les gestes et suit l'histoire. */
 export class Stage {
   readonly renderer: T.WebGLRenderer;
@@ -40,6 +57,9 @@ export class Stage {
   private wave = 0;
   private watch = new Watch();
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
+  private phone = matchMedia('(pointer: coarse)').matches;
+  /** Dernière fois que quelqu'un a touché la page. */
+  private touched = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -47,8 +67,16 @@ export class Stage {
     this.renderer.outputColorSpace = T.LinearSRGBColorSpace;
     this.renderer.toneMapping = T.NoToneMapping;
     this.pipe = new Pipeline(this.renderer);
-    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    // Un téléphone à court de mémoire peut reprendre la puce : on repart plus léger, là où le visiteur en était.
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      remember('sapin-pannes', String(losses() + 1));
+      if (get('phase') === 'allume') remember('sapin-allume', 'oui');
+    });
     canvas.addEventListener('webglcontextrestored', () => location.reload());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) setTimeout(() => this.renderer.getContext().isContextLost() && location.reload(), 2000);
+    });
   }
 
   async load(onProgress: (part: number) => void) {
@@ -57,10 +85,14 @@ export class Stage {
     const big = Math.min(4096, this.renderer.capabilities.maxTextureSize);
     this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
-    this.parts = [[this.tree.real], [this.world.back, this.world.under, this.tree.mirror, this.world.ice]];
+    // La première tranche contient tout ce qui a une profondeur : les flocons et la brume s'y mesurent.
+    this.parts = [[this.tree.real, this.world.back], [this.world.under, this.tree.mirror, this.world.ice]];
     Object.assign(this.orbit, opening(this.aspect));
     this.resize();
-    this.choose(levelFor(this.measure(5)));
+    this.choose(Math.max(0, Math.min(levelFor(this.measure(5)), 4 - 2 * losses())));
+    // Un premier tracé à blanc : la fissure ne doit pas hésiter quand le doigt se pose.
+    this.crack.aim(0, 3, 7);
+    this.crack.draw(this.renderer, this.camera, this.pipe.depth, this.pipe.outW, this.pipe.outH, 0, 0.5, 0.5, [0.5, 1]);
     addEventListener('resize', () => {
       if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
@@ -133,7 +165,11 @@ export class Stage {
 
   start() {
     this.last = performance.now();
-    set('phase', 'ouverture');
+    if (recall('sapin-allume')) {
+      remember('sapin-allume', '');
+      this.story.resume();
+      Object.assign(this.orbit, FRAMES.rest);
+    } else set('phase', 'ouverture');
     const loop = (now: number) => {
       if (this.auto) this.step(now);
       requestAnimationFrame(loop);
@@ -143,6 +179,9 @@ export class Stage {
 
   step(now: number) {
     const gap = now - this.last;
+    // Sur un téléphone, 60 images par seconde suffisent, et 30 quand plus personne ne touche l'écran.
+    const asleep = this.phone && now - this.touched > 10_000 && this.pipe.samples >= this.limit;
+    if (this.phone && gap < (asleep ? 30 : 10)) return;
     const dt = Math.min(0.05, gap / 1000);
     this.last = now;
     this.time += dt;
@@ -152,6 +191,8 @@ export class Stage {
     const moving = this.orbit.update(dt, this.aspect);
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
+    // Avant de dessiner : un changement de taille efface l'écran.
+    if (this.watch.tick(gap, moving)) this.choose(Math.max(0, this.level - 1));
     let fresh = false;
     if (moving) {
       this.draw(true);
@@ -165,12 +206,11 @@ export class Stage {
         fresh = true;
       }
       fresh &&= this.pipe.samples < 8 || this.pipe.samples % 8 === 0;
-    }
+    } else if (!asleep) this.watch.learn(gap);
     this.still = moving ? 0 : Math.min(1, this.still + dt * 0.7);
     this.light();
     if (fresh || relit) this.pipe.glow(this.camera);
     this.show();
-    if (this.watch.tick(gap, moving)) this.choose(Math.max(0, this.level - 1));
   }
 
   /** Reporte l'histoire sur la lumière. */
@@ -213,6 +253,7 @@ export class Stage {
 
   private listen() {
     const { orbit, story } = this;
+    for (const sign of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) addEventListener(sign, () => (this.touched = performance.now()), { passive: true });
     gestures(this.canvas, {
       press: (x, y) => {
         story.touch();

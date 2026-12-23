@@ -3,7 +3,7 @@ import { mesh, U } from '../render/shared';
 import { loadTree, type TreeFile } from './data';
 import { baubleGeometry, baubleMaterials, bulbGeometry, bulbMaterial, capGeometry, capMaterial, PALETTES, STAR_LIFT, starGeometry, starMaterial, wireGeometry } from './decor';
 import { lightVolume } from './lightVolume';
-import { lightNeedles, needleGeometry, needleMaterials } from './needles';
+import { fewNeedles, lightNeedles, needleGeometry, needleMaterials } from './needles';
 import { snowGeometry, snowMaterials } from './snow';
 import { ribbonGeometry, trunkGeometry, woodMaterials } from './wood';
 
@@ -43,7 +43,7 @@ export class Tree {
     const frost = snowMaterials(file);
     const ball = baubleMaterials();
     const gNeedles = needleGeometry(file, count);
-    const gFew = needleGeometry(file, Math.min(options.mirrorNeedles, count));
+    const gFew = fewNeedles(gNeedles, Math.min(options.mirrorNeedles, count));
     const gRibbon = ribbonGeometry(file);
     const gTrunk = trunkGeometry(file);
     const gWire = wireGeometry(file);
@@ -101,7 +101,7 @@ export class Tree {
 
   /** Carte d'ombre de la lune : la lune ne bouge pas, on ne la calcule qu'une fois. */
   bakeShadow(r: T.WebGLRenderer, size: number) {
-    const target = new T.WebGLRenderTarget(size, size, { depthTexture: new T.DepthTexture(size, size, T.UnsignedIntType), minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+    const target = new T.WebGLRenderTarget(size, size, { depthTexture: new T.DepthTexture(size, size, T.UnsignedIntType), format: T.RedFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter });
     const cam = new T.OrthographicCamera(-1.9, 1.9, 1.9, -1.9, 0.1, 12);
     cam.position.copy(U.uMoonL.value).multiplyScalar(6).add(new T.Vector3(0, 1.35, 0));
     cam.lookAt(0, 1.35, 0);

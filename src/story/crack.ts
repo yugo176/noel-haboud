@@ -81,7 +81,7 @@ void main(){ ${hidden} float d=abs(q.x)*.16,tip=uGrow-vS; if(tip<0.) discard; fl
       ...common,
       vertexShader: 'precision highp float; in vec3 position; uniform mat4 uCam; uniform vec3 uSpot; out vec2 q; void main(){ q=position.xz; gl_Position=uCam*vec4(uSpot+vec3(position.x,.004,position.z)*.55,1.); }',
       fragmentShader: `${head}in vec2 q;
-void main(){ ${hidden} float r=length(q); if(r>1.) discard; float w=uRing.x,a=exp(-pow((r-w*.92)*16.,2.))*(1.-w)*w*3.2+exp(-r*r*34.)*.55*(.7+.3*sin(uTime*2.1)); o=vec4(${GOLD}*a*uRing.y*smoothstep(1.,.8,r),1.); }`,
+void main(){ ${hidden} float r=length(q); if(r>1.) discard; float w=uRing.x,y=(r-w*.92)*16.,a=exp(-y*y)*(1.-w)*w*3.2+exp(-r*r*34.)*.55*(.7+.3*sin(uTime*2.1)); o=vec4(${GOLD}*a*uRing.y*smoothstep(1.,.8,r),1.); }`,
     });
     const quad = new T.PlaneGeometry(2, 2);
     quad.rotateX(-Math.PI / 2);
