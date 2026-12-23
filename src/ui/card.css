@@ -92,7 +92,7 @@
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 9px 16px;
-  margin: 22px 0 20px;
+  margin: 22px 0 2px;
   padding: 0;
   list-style: none;
 }
@@ -122,29 +122,6 @@
   max-width: 6em;
 }
 
-/* Ce que la page doit à d'autres, sous une fissure dorée qui court d'un bord à l'autre. */
-.carte-page footer {
-  color: var(--pale);
-  font-size: 13.5px;
-  line-height: 21px;
-}
-.carte-page footer::before {
-  content: '';
-  display: block;
-  height: 20px;
-  margin-bottom: 10px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 24' preserveAspectRatio='none' fill='none' stroke='%23ffcf87'%3E%3Cg vector-effect='non-scaling-stroke' stroke-width='1.1'%3E%3Cpath d='M0 13l31-4 22 6 40-5 26 7 48-9 19 5 35-3 27 6 44-8 21 4 38-3 29 4' opacity='.8'/%3E%3Cpath d='M53 15l12 6 17 1M119 17l10 5M167 8l13-6 19 0M248 14l9 7 21 1M292 6l16-4' opacity='.45'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 100% 100%;
-}
-.carte-page a {
-  color: inherit;
-  text-decoration-color: rgb(255 207 135 / 0.6);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-.carte-page a:hover {
-  color: var(--dore);
-}
-
 /* Grand écran : la carte se déplie sous le mot qui l'ouvre. */
 @media (min-width: 720px) {
   #carte {
@@ -164,7 +141,7 @@
   }
   .carte-page ul {
     row-gap: 4px;
-    margin-block: 14px 12px;
+    margin-block: 14px 2px;
   }
 }
 
@@ -196,16 +173,5 @@
     #carte[open]::backdrop {
       opacity: 0;
     }
-  }
-  .carte-page footer::before {
-    animation: fissure 1.6s 0.35s cubic-bezier(0.3, 0, 0.2, 1) backwards;
-  }
-}
-@keyframes fissure {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
   }
 }
