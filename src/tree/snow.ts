@@ -49,8 +49,8 @@ const FRAGMENT = /* glsl */ `
 in vec3 vP; in vec3 vN; in float vSky;
 ${NOISE}${LIGHT}${SNOW_LIGHT}
 void main(){
-  // Les bords s'effritent en grains : on voit les aiguilles au travers.
-  vec3 N=normalize(vN); vec4 g=snowGrain(vP); if(g.a<.5+.62*(-.10-N.y)) discard;
+  // Le dessous s'effrite en grains : on voit les aiguilles au travers.
+  vec3 N=normalize(vN); vec4 g=snowGrain(vP); if(texture(uGrain,vP*38.).a<.5+.62*(-.42-N.y)) discard;
   N=normalize(N-g.rgb*.8); vec3 V=normalize(uEye-vP); vec3 S,G;
   snowLit(vP,N,vSky,moonVis(vP+N*.006,uJ2),V,S,G); put(S,G);
 }`;

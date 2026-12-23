@@ -82,7 +82,7 @@ log('branches disponibles', units.length);
 
 /* ---------- disposition des étages ---------- */
 const slots = [];
-const Y0 = 0.27, Y1 = P.height - 0.13;
+const Y0 = 0.27, Y1 = P.height - 0.24;
 for (let y = Y0, k = 0; y < Y1; k++) {
   const t = (y - Y0) / (Y1 - Y0);
   const gap = lerp(0.140, 0.080, t);
@@ -94,8 +94,8 @@ for (let y = Y0, k = 0; y < Y1; k++) {
     slots.push({
       y: yy,
       az: turn + ((i + (rnd() - 0.5) * 0.42) * Math.PI * 2) / n,
-      reach: (0.98 * Math.pow(1 - tt, 0.98) + 0.085) * (i % 4 === 3 ? 0.72 : 1) * lerp(0.93, 1.06, rnd()),
-      pitch: (keys([[0, -9], [0.12, -4], [0.35, 3], [0.6, 12], [0.82, 22], [1, 36]], tt) + (rnd() - 0.5) * 9) * (Math.PI / 180),
+      reach: (0.98 * Math.pow(1 - tt, 0.98) + 0.085) * (i % 4 === 3 ? 0.72 : 1) * lerp(0.93, 1.06, rnd()) * lerp(1, 0.80, smooth(0.66, 0.95, tt)),
+      pitch: (keys([[0, -9], [0.12, -4], [0.35, 3], [0.6, 12], [0.82, 26], [1, 50]], tt) + (rnd() - 0.5) * 9) * (Math.PI / 180),
       roll: (rnd() - 0.5) * 0.3,
     });
   }
@@ -112,7 +112,7 @@ const tip = (u, want) => {
   const a = main[i - 1], b = main[i];
   const f = clamp((cut - a.p[0]) / (b.p[0] - a.p[0] || 1));
   const o = [0, 1, 2].map((k) => lerp(a.p[k], b.p[k], f));
-  const near = (p) => p[0] > cut && Math.abs(p[2] - o[2]) < (p[0] - cut) * 1.3 + 0.035;
+  const near = (p) => p[0] > cut && Math.abs(p[2] - o[2]) < (p[0] - cut) * 0.75 + 0.03;
   const move = (r) => ({ p: sub(r.p, o), r: r.r });
   const end = sub(main[main.length - 1].p, o);
   return {
@@ -154,11 +154,17 @@ slots.forEach((slot, id) => {
     const b = put(n.b), t = put(n.t);
     // Ce qui passe sous la neige de l'îlot n'existe pas : sinon des bouts en ressortent, sans branche.
     if ((b[1] + t[1]) / 2 < ground((b[0] + t[0]) / 2, (b[2] + t[2]) / 2) + 0.012) continue;
+    // Près de la cime, rien ne dépasse du cône : la pointe reste fine.
+    if (Math.hypot(t[0], t[2]) > 0.075 + 0.46 * (P.height - t[1]) + 0.05 * rnd() && t[1] > 1.5) continue;
     const d = sub(t, b);
     const l = len(d);
     needles.push({ b, d: [d[0] / l, d[1] / l, d[2] / l], l, side: unit(rot(n.s)), branch: id });
   }
-  for (const t of u.tubes) tubes.push({ main: t.main, branch: id, rings: t.rings.map((r) => ({ p: put(r.p), r: r.r * s })) });
+  for (const t of u.tubes) {
+    const rings = t.rings.map((r) => ({ p: put(r.p), r: r.r * s }));
+    const end = rings.findIndex(({ p }) => p[1] > 1.5 && Math.hypot(p[0], p[2]) > 0.06 + 0.46 * (P.height - p[1]));
+    if (end !== 0 && end !== 1) tubes.push({ main: t.main, branch: id, rings: end < 0 ? rings : rings.slice(0, end) });
+  }
   branches.push({ ...slot, first, count: needles.length - first });
 });
 
@@ -179,6 +185,30 @@ for (let i = 0; i <= 22; i++) {
   const t = i / 22, y = lerp(-0.08, P.height - 0.3, t);
   trunk.push({ p: [0.010 * Math.sin(t * 7), y, 0.008 * Math.sin(t * 5 + 1)], r: lerp(0.050, 0.0065, Math.pow(t, 0.85)) + 0.018 * Math.exp(-Math.max(0, y) * 16) });
 }
+{
+  const side = 0.03, cells = new Map(), par = needles.map((_, i) => i);
+  const f = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const at = (p) => p.map((v) => Math.floor(v / side));
+  needles.forEach((n, i) => { const k = at(n.b).join(); const o = cells.get(k); if (o === undefined) cells.set(k, i); else par[f(i)] = f(o); });
+  for (const [k, i] of cells) {
+    const [x, y, z] = k.split(',').map(Number);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const o = cells.get([x + a, y + b, z + c].join()); if (o !== undefined) par[f(i)] = f(o); }
+  }
+  const size = new Int32Array(needles.length);
+  needles.forEach((_, i) => size[f(i)]++);
+  const lost = needles.filter((_, i) => size[f(i)] < 90);
+  const gone = new Set(lost);
+  for (const br of branches) {
+    const own = needles.slice(br.first, br.first + br.count).filter((n) => !gone.has(n));
+    br.list = own;
+  }
+  const rest = needles.filter((n) => !gone.has(n));
+  needles.length = 0;
+  for (const n of rest) needles.push(n);
+  let at0 = 0;
+  for (const br of branches) { br.first = at0; br.count = br.list.length; at0 += br.count; delete br.list; }
+  log('aiguilles isolées retirées', lost.length);
+}
 log('aiguilles', needles.length, 'branches', branches.length, 'tubes', tubes.length);
 
 /* ---------- densité ---------- */
@@ -196,9 +226,18 @@ for (const t of tubes) for (let i = 1; i < t.rings.length; i++) {
 const CELL = 0.0105;
 const snow = new Volume(LO, HI, CELL);
 {
+  // Chaque branche porte son propre coussin. Celui du dessus se pose d'abord ; les autres s'arrêtent à deux centimètres de lui,
+  // pour qu'une ombre reste entre les étages.
+  const owner = new Int16Array(snow.d.length).fill(-1);
+  const around = [];
+  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (let c = -2; c <= 2; c++) if (a * a + b * b + c * c <= 5) around.push(a + snow.n[0] * (b + snow.n[1] * c));
+  const taken = (o, id) => around.some((d) => { const w = owner[o + d]; return w >= 0 && w !== id; });
+  // Neige déjà posée au-dessus de chaque point : elle abrite les branches du dessous.
+  const roofs = new Float32Array(snow.n[0] * snow.n[2]);
   const g = CELL, sky = [[0, 1, 0]];
   for (let i = 0; i < 6; i++) sky.push(unit([Math.cos(i * 1.047) * 0.55, 1, Math.sin(i * 1.047) * 0.55]));
-  for (const br of branches) {
+  for (const id of branches.map((_, i) => i).sort((a, b) => branches[b].y - branches[a].y)) {
+    const br = branches[id];
     let x0 = 9, x1 = -9, z0 = 9, z1 = -9;
     const pts = [];
     for (let i = br.first; i < br.first + br.count; i++) {
@@ -226,27 +265,37 @@ const snow = new Volume(LO, HI, CELL);
     };
     const w = blur(W), h1 = blur(Hh), h2 = blur(H2);
     const ref = 1.08; // points par cellule d'une ramure bien fournie
+    const tops = new Float32Array(nx * nz).fill(NaN);
+    for (let o = 0; o < tops.length; o++) if (w[o] / ref > 0.3) { const mean = h1[o] / w[o]; tops[o] = mean + Math.sqrt(Math.max(0, h2[o] / w[o] - mean * mean)) * 0.62; }
+    const rise = (o, d) => { const a = tops[o - d], b = tops[o + d], c = tops[o]; return a === a && b === b ? (b - a) / 2 : a === a ? c - a : b === b ? b - c : 0; };
+    const laid = [];
     for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
       const o = x + nx * z;
       const cov = w[o] / ref;
       if (cov < 0.46) continue;
-      const mean = h1[o] / w[o], dev = Math.sqrt(Math.max(0, h2[o] / w[o] - mean * mean));
-      const X = x0 + (x + 0.5) * g, Z = z0 + (z + 0.5) * g, top = br.y + mean + dev * 0.62;
+      const X = x0 + (x + 0.5) * g, Z = z0 + (z + 0.5) * g, top = br.y + tops[o];
+      // Au-delà d'une quarantaine de degrés, la neige glisse.
+      const slope = Math.hypot(rise(o, 1), rise(o, nx)) / g;
       if (top < ground(X, Z) + 0.045) continue;
       let open = 0;
       for (const d of sky) open += dens.pass(X, top, Z, d[0], d[1], d[2], 0.075, 1.6, 0.03) / sky.length;
       const clump = smooth(0.22, 0.62, 0.62 * noise(X * 7.5 + 3, br.y * 9, Z * 7.5) + 0.38 * noise(X * 17, br.y * 9 + 5, Z * 17));
       const q = smooth(0.46, 1.25, cov);
-      const t = P.snowDepth * lerp(0.42, 1, size) * Math.sqrt(1 - (1 - q) * (1 - q)) * smooth(0.05, 0.6, open) * lerp(0.0, 1.15, clump) * load * lerp(0.45, 1.5, 0.6 * noise(X * 30, br.y * 20, Z * 30) + 0.4 * noise(X * 71, br.y * 20 + 7, Z * 71)) * (1 - 0.4 * smooth(P.height - 0.25, P.height, top));
+      const t = P.snowDepth * lerp(0.42, 1, size) * Math.sqrt(1 - (1 - q) * (1 - q)) * smooth(0.05, 0.6, open) * lerp(0.0, 1.15, clump) * load * lerp(0.45, 1.5, 0.6 * noise(X * 30, br.y * 20, Z * 30) + 0.4 * noise(X * 71, br.y * 20 + 7, Z * 71)) * (1 - 0.4 * smooth(P.height - 0.25, P.height, top))
+        * (1 - smooth(0.75, 1.35, slope)) * lerp(1, 0.5, smooth(0.004, 0.030, roofs[snow.index(X, 0, Z) % snow.n[0] + snow.n[0] * Math.floor(snow.index(X, 0, Z) / (snow.n[0] * snow.n[1]))]));
       if (t < 0.007) continue;
+      laid.push([X, Z, t]);
       const bottom = top - 0.012, roof = top + t;
       for (let y = Math.floor((bottom - LO[1]) / g) - 1; y <= Math.ceil((roof - LO[1]) / g) + 1; y++) {
         const Y = LO[1] + (y + 0.5) * g;
         const v = clamp((Y - bottom) / g + 0.5) * clamp((roof - Y) / g + 0.5);
         const i = snow.index(X, Y, Z);
-        if (i >= 0 && v > snow.d[i]) snow.d[i] = v;
+        if (i < 0 || v <= snow.d[i] || taken(i, id)) continue;
+        snow.d[i] = v;
+        if (v > 0.3) owner[i] = id;
       }
     }
+    for (const [X, Z, t] of laid) { const i = snow.index(X, 0, Z); roofs[i % snow.n[0] + snow.n[0] * Math.floor(i / (snow.n[0] * snow.n[1]))] += t; }
   }
 }
 snow.blur(0.0080, 0.0070, 0.0080);
@@ -273,9 +322,9 @@ log('neige brute', sn.idx.length / 3, 'triangles');
   for (let t = 0; t < sn.idx.length; t += 3) {
     const p = [0, 1, 2].map((k) => (sn.pos[sn.idx[t] * 3 + k] + sn.pos[sn.idx[t + 1] * 3 + k] + sn.pos[sn.idx[t + 2] * 3 + k]) / 3);
     const up = gradient(wide, ...p, CELL * 1.5)[1];
-    if (up < -0.30) continue;
+    if (up < -0.72) continue;
     // Voiles fins qui pendent : la vraie neige tomberait.
-    if (up < 0.45 && wide.at(...p) < 0.17) { thin++; continue; }
+    if (up < 0.30 && wide.at(...p) < 0.15) { thin++; continue; }
     idx.push(sn.idx[t], sn.idx[t + 1], sn.idx[t + 2]);
   }
   sn.idx = idx;
