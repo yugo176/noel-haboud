@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Pipeline } from './render/pipeline';
 import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } from './render/quality';
 import { cross, M, U } from './render/shared';
+import type { Attente } from './attente/attente';
 import { LAP } from './audio/score';
 import { Flakes } from './scene/flakes';
 import { Lueurs } from './scene/lueurs';
@@ -98,12 +99,25 @@ export class Stage {
     });
   }
 
-  async load(onProgress: (part: number) => void) {
-    this.tree = await Tree.load('/models/sapin.bin', { needles: 118_000, mirrorNeedles: 41_000, shadow: 2048 }, onProgress);
-    this.tree.bakeShadow(this.renderer, 2048);
+  /** Prépare tout par petites tranches, pour que l'animation d'attente reste fluide. report : avancement, de 0 à 1. */
+  async load(wait: Attente, report: (part: number) => void) {
+    /** Une étape qui va d'une part à l'autre de l'avancement. */
+    const span = (from: number, to: number) => async (part: number) => {
+      await wait.breathe(this.renderer);
+      report(from + (to - from) * part);
+    };
+    this.tree = await Tree.load('/models/sapin.bin', { needles: 118_000, mirrorNeedles: 41_000, shadow: 2048 }, (part) => report(0.1 + part * 0.4));
+    // Les programmes de la puce se préparent côte à côte pendant que la forêt se dessine. Les attendre un à un figerait tout.
+    const { shadow, bare, real, mirror } = this.tree;
     this.sparkle = new Sparkle(this.tree.file.bulbs);
+    const first = this.compile(shadow, bare);
+    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.wishStars.scene);
+    await first;
+    this.tree.bakeShadow(this.renderer, 2048);
+    await span(0.5, 0.52)(1);
     const big = Math.min(4096, this.renderer.capabilities.maxTextureSize);
-    this.world = new World(this.renderer, forest(this.renderer, this.tree, big), Math.min(3072, big));
+    const layers = await forest(this.renderer, this.tree, big, span(0.52, 0.76));
+    this.world = await World.create(this.renderer, layers, Math.min(3072, big), span(0.76, 0.86));
     this.hang = new Hang(this.tree.baubles, this.tree.file, PALETTES[0]!, this.world.pattern, this.pipe);
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
     // La première tranche contient tout ce qui a une profondeur : les flocons et la brume s'y mesurent.
@@ -112,7 +126,12 @@ export class Stage {
     this.wishStars.origin = (id) => this.lueurs.place(id);
     Object.assign(this.orbit, opening(this.aspect));
     this.resize();
-    this.choose(Math.max(0, Math.min(levelFor(this.measure(5)), 4 - 2 * losses())));
+    await Promise.all([later, this.compile(this.world.back, this.world.under, this.world.ice, this.hang.scene, this.lueurs.scene)]);
+    await this.warm(span(0.86, 1));
+    report(1);
+    let ms = 0;
+    await wait.quiet(() => (ms = this.measure(5)));
+    this.choose(Math.max(0, Math.min(levelFor(ms), 4 - 2 * losses())));
     // Un premier tracé à blanc : la fissure ne doit pas hésiter quand le doigt se pose.
     this.crack.aim(0, 3, 7);
     this.crack.draw(this.renderer, this.camera, this.pipe.depth, this.pipe.outW, this.pipe.outH, 0, 0.5, 0.5, [0.5, 1]);
@@ -130,6 +149,30 @@ export class Stage {
       this.story.leave(this.calm.matches);
     });
     this.listen();
+  }
+
+  private compile(...scenes: T.Scene[]) {
+    return Promise.all(scenes.map((s) => this.renderer.compileAsync(s, this.camera)));
+  }
+
+  /** Dessine une fois chaque chose, sans la montrer : la vraie première image n'aura plus rien à attendre. */
+  private async warm(breathe: (part: number) => Promise<void>) {
+    this.orbit.update(0, this.aspect);
+    this.aim();
+    const { pipe, camera, renderer } = this;
+    const alone = (scene: T.Scene, mesh: T.Object3D) => () => {
+      const seen = scene.children.map((m) => m.visible);
+      scene.children.forEach((m) => (m.visible = m === mesh));
+      renderer.setRenderTarget(pipe.probe);
+      renderer.render(scene, camera);
+      scene.children.forEach((m, i) => (m.visible = seen[i]!));
+    };
+    const steps = this.parts.flat().flatMap((scene) => scene.children.map((mesh) => alone(scene, mesh)));
+    steps.push(() => this.draw(true), () => this.draw(false), () => pipe.glow(camera), () => this.show());
+    for (const [i, step] of steps.entries()) {
+      step();
+      await breathe((i + 1) / steps.length);
+    }
   }
 
   /**

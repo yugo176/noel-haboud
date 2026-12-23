@@ -186,6 +186,14 @@ void main(){
     this.quadScene.add(this.quad);
   }
 
+  /** Tous ses programmes, à faire préparer par la puce avant la première image. */
+  get programs(): T.Scene {
+    const { taa, bright, down, carry, over, rise, composite } = this;
+    const s = new T.Scene();
+    for (const m of [taa, bright, down, carry, over, rise, composite]) s.add(new T.Mesh(this.quad.geometry, m));
+    return s;
+  }
+
   /** inner et outer : part de la définition gardée pendant un mouvement, pour le dessin puis pour l'historique. */
   resize(outW: number, outH: number, inner: number, outer: number) {
     const old = { g: this.g, h: this.h, blooms: this.blooms, now: this.now };
@@ -255,6 +263,11 @@ void main(){
     this.r.clear(true, true, false);
     this.r.setRenderTarget(this.now);
     this.r.clear(true, false, false);
+  }
+
+  /** De quoi dessiner à blanc, comme en mouvement. */
+  get probe(): T.WebGLRenderTarget {
+    return this.g[1]!;
   }
 
   get depth(): T.Texture {

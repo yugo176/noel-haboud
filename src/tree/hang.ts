@@ -70,7 +70,7 @@ export class Hang {
   private ready = false;
   private seed = 1;
   private angle: number | null = null;
-  private scene = new T.Scene();
+  readonly scene = new T.Scene();
   private none = new T.Camera();
   private ball: T.Mesh;
   private dust: T.Mesh;

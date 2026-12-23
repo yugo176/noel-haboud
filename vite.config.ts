@@ -72,10 +72,23 @@ const preview = (): Plugin => ({
   },
 });
 
+/** Le code de la scène n'est connu qu'une fois la page construite : on le demande dès le début, sans attendre que la vitre l'appelle. */
+const early = (): Plugin => ({
+  name: 'avance',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(_, { bundle }) {
+      const main = Object.values(bundle ?? {}).find((file) => file.type === 'chunk' && file.facadeModuleId?.endsWith('/src/main.ts'));
+      return main ? [{ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${main.fileName}` }, injectTo: 'head' as const }] : [];
+    },
+  },
+});
+
 export default defineConfig({
   root: import.meta.dirname,
   cacheDir: '.tmp/vite',
-  plugins: [shots(), wishes(), preview()],
+  plugins: [shots(), wishes(), preview(), early()],
   build: { target: 'es2022', assetsInlineLimit: 0 },
   server: { watch: { ignored: ['**/.tmp/**', '**/sources/**', '**/tools/**', '**/api/**', '**/lib/**', '**/tests/**'] } },
 });

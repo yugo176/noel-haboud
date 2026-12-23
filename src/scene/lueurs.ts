@@ -153,7 +153,7 @@ void main(){ float z=gl_FragCoord.z,t=min(uT,E),px=uPx*length(P-uEye),a=drop(p,t
  * Dessinées par-dessus l'image finie, elles vivent sans qu'on redessine le sapin.
  */
 export class Lueurs {
-  private scene = new T.Scene();
+  readonly scene = new T.Scene();
   private flat = new T.Camera();
   /** Du plus récent, tout près du sapin, au plus ancien. */
   private lights: Light[] = [];

@@ -15,11 +15,14 @@ const quadMesh = (geometry: T.BufferGeometry, mat: T.Material) => {
 };
 const cam = new T.Camera();
 
+/** Appelée entre deux tranches : la puce se libère, et reçoit la part déjà faite, de 0 à 1. */
+export type Breathe = (part: number) => Promise<void>;
+
 /**
  * Photographie notre propre sapin sous huit angles, éclairé par la même lune.
  * Ces images peuplent ensuite toute la lisière : rien à télécharger.
  */
-function portraits(r: T.WebGLRenderer, tree: Tree): T.WebGLRenderTarget {
+async function portraits(r: T.WebGLRenderer, tree: Tree, breathe: Breathe): Promise<T.WebGLRenderTarget> {
   const [w, h] = CELL;
   const HF = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter } as const;
   const shot = new T.WebGLRenderTarget(w, h, { ...HF, count: 2, depthBuffer: true });
@@ -40,6 +43,7 @@ function portraits(r: T.WebGLRenderer, tree: Tree): T.WebGLRenderTarget {
       fragmentShader: 'precision highp float; in vec2 u; out vec4 o; uniform sampler2D a; uniform float k; void main(){ o=texture(a,u)*k; }',
     }),
   );
+  await r.compileAsync(add, cam);
   r.setRenderTarget(atlas);
   r.setClearColor(0, 0);
   r.clear(true, false, false);
@@ -63,6 +67,7 @@ function portraits(r: T.WebGLRenderer, tree: Tree): T.WebGLRenderTarget {
       atlas.viewport.set(v * w, 0, w, h);
       r.setRenderTarget(atlas);
       r.render(add, cam);
+      if (i % 2 === 0) await breathe((v + i / samples) / VIEWS);
     }
   }
   atlas.viewport.set(0, 0, w * VIEWS, h);
@@ -78,7 +83,7 @@ export interface Layer {
 }
 
 /** Compose une lisière complète, tout autour du lac, dans une seule image. */
-function lisiere(r: T.WebGLRenderer, atlas: T.Texture, radius: number, trees: number, tall: [number, number], mist: number, seed: number, width: number): Layer {
+async function lisiere(r: T.WebGLRenderer, atlas: T.Texture, radius: number, trees: number, tall: [number, number], mist: number, seed: number, width: number): Promise<Layer> {
   let s = seed;
   const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
   const height = 7.2;
@@ -114,19 +119,22 @@ void main(){ q=position.xy; u=vec2((aB.x+.5+.49*position.x)/${VIEWS}.,position.y
 void main(){ vec4 c=texture(t,u); vec3 e=c.rgb*(.20+.22*k.y); vec3 fog=vec3(.021,.038,.084);
   float m=clamp(uMist*(.55+.55*k.x)+.45*exp(-q.y*4.5),0.,.97); e=mix(e,fog*c.a,m); float a=c.a*smoothstep(.02,.20,q.y); o=vec4(sqrt(max(e,0.)/max(c.a,1e-3))*a,a); }`,
   });
+  const scene = quadMesh(g, mat);
+  await r.compileAsync(scene, cam);
   r.setRenderTarget(target);
   r.setClearColor(0, 0);
   r.clear(true, false, false);
-  r.render(quadMesh(g, mat), cam);
+  r.render(scene, cam);
   return { radius, height, texture: target.texture };
 }
 
-export function forest(r: T.WebGLRenderer, tree: Tree, width: number): Layer[] {
+export async function forest(r: T.WebGLRenderer, tree: Tree, width: number, breathe: Breathe): Promise<Layer[]> {
   const auto = r.autoClear;
   r.autoClear = false;
-  const atlas = portraits(r, tree);
-  const far = lisiere(r, atlas.texture, 27, 150, [4.2, 7.0], 0.86, 11, width);
-  const near = lisiere(r, atlas.texture, 16.5, 58, [2.4, 5.8], 0.60, 5, width);
+  const atlas = await portraits(r, tree, breathe);
+  const far = await lisiere(r, atlas.texture, 27, 150, [4.2, 7.0], 0.86, 11, width);
+  await breathe(1);
+  const near = await lisiere(r, atlas.texture, 16.5, 58, [2.4, 5.8], 0.60, 5, width);
   r.setRenderTarget(null);
   atlas.dispose();
   r.autoClear = auto;

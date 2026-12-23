@@ -3,7 +3,7 @@ import { LIGHT, NOISE } from '../render/glsl';
 import { FAR, material, mesh } from '../render/shared';
 import { SNOW_LIGHT } from '../tree/snow';
 import { ground } from './ground';
-import type { Layer } from './panorama';
+import type { Breathe, Layer } from './panorama';
 
 const ICE = 29; // taille de l'image de la glace, en mètres
 /** Tourne le dessin de la glace : à l'ouverture, une fissure part du reflet et le coin du titre reste sombre. */
@@ -44,7 +44,7 @@ vec3 heaven(vec3 d,float w){ vec3 c=vec3(0.);
  * Toute la surface du lac, calculée une seule fois dans une image, car très coûteuse.
  * Rouge et vert : distance aux grandes et aux petites fissures. Bleu : neige posée. Alpha : givre.
  */
-function bakeIce(r: T.WebGLRenderer, size: number): T.Texture {
+async function bakeIce(r: T.WebGLRenderer, size: number, breathe: Breathe): Promise<T.Texture> {
   const target = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
   target.texture.anisotropy = 8;
   const m = new T.Mesh(
@@ -76,9 +76,18 @@ void main(){ vec2 P=turned((u-.5)*${ICE.toFixed(1)}); float r=length(P);
   m.frustumCulled = false;
   const s = new T.Scene();
   s.add(m);
-  r.setRenderTarget(target);
-  r.render(s, new T.Camera());
-  r.setRenderTarget(null);
+  await r.compileAsync(s, new T.Camera());
+  // Par bandes : la puce n'est jamais retenue longtemps.
+  const strips = 24;
+  target.scissorTest = true;
+  for (let i = 0; i < strips; i++) {
+    target.scissor.set(0, Math.floor((i * size) / strips), size, Math.ceil(size / strips) + 1);
+    target.texture.generateMipmaps = i === strips - 1;
+    r.setRenderTarget(target);
+    r.render(s, new T.Camera());
+    r.setRenderTarget(null);
+    await breathe((i + 1) / strips);
+  }
   return target.texture;
 }
 
@@ -191,8 +200,12 @@ export class World {
     this.islet[1].visible = !side || open > 0;
   }
 
-  constructor(r: T.WebGLRenderer, layers: Layer[], iceSize: number) {
-    this.pattern = bakeIce(r, iceSize);
+  static async create(r: T.WebGLRenderer, layers: Layer[], iceSize: number, breathe: Breathe) {
+    return new World(await bakeIce(r, iceSize, breathe), layers);
+  }
+
+  private constructor(pattern: T.Texture, layers: Layer[]) {
+    this.pattern = pattern;
     const ice = { uIce: { value: this.pattern } };
     const blend = { transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor } as const;
     const both = { side: T.DoubleSide } as const;

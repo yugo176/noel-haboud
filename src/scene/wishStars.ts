@@ -58,7 +58,7 @@ export class WishStars {
   private over: Wish | null = null;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private finger = matchMedia('(pointer: coarse)');
-  private scene = new T.Scene();
+  readonly scene = new T.Scene();
   private flat = new T.Camera();
   private ready = false;
   private list = (n: number) => new T.InstancedBufferAttribute(new Float32Array(MANY * 2 * n), n).setUsage(T.DynamicDrawUsage);

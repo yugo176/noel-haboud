@@ -35,7 +35,7 @@ function jag(a: P, b: P, amount: number, levels: number, rnd: () => number): P[]
  * Dessinée par-dessus l'image finie, elle peut avancer sans rien recalculer.
  */
 export class Crack {
-  private scene = new T.Scene();
+  readonly scene = new T.Scene();
   private camera = new T.Camera();
   private line: T.Mesh;
   private ring: T.Mesh;

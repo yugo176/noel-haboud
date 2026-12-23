@@ -7,7 +7,7 @@ import { U } from '../render/shared';
  * Dessiné par-dessus l'image finie : la guirlande vit sans qu'on redessine une seule aiguille.
  */
 export class Sparkle {
-  private scene = new T.Scene();
+  readonly scene = new T.Scene();
   private camera = new T.Camera();
   private uniforms = {
     uCam: { value: new T.Matrix4() },
