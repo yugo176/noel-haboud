@@ -1,0 +1,299 @@
+import { get, on, set, type Phase } from '../state';
+import { SCORE } from './score';
+
+const FOLDER = '/audio/';
+const MEMORY = 'sapin-son';
+const OPEN = 20_000; // hertz : tout passe
+const ICE = 320; // sous la glace, avant que la lumière monte
+const UNDER = 500; // quand on regarde depuis l'autre côté
+const TAIL = 6; // secondes de fondu à la fin du morceau, avant de le reprendre
+const OUT = 0.8; // le limiteur remonte tout d'un cinquième : on baisse d'autant avant lui
+const VOICES = 6; // sons brefs en même temps
+const GAP = 0.06; // secondes entre deux fois le même son
+
+export type Effect = 'glace' | 'verre' | 'clochette';
+
+/** Force (1 : tel quel), vitesse (1 : à sa hauteur), côté (-1 : à gauche, 1 : à droite). */
+export interface Hit {
+  level?: number;
+  rate?: number;
+  pan?: number;
+}
+
+interface Voice {
+  name: Effect;
+  at: number;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
+const plays = (phase: Phase) => phase === 'montee' || phase === 'allume';
+
+/** Fréquence que la glace laisse passer : elle s'ouvre peu à peu, et tout à fait quand l'étoile s'allume. */
+export const cutoff = (montee: number) => ICE * (OPEN / ICE) ** (clamp(montee) ** 2);
+
+/** La même en centièmes de demi-ton, comme l'oreille compte : un filtre glisse alors aussi vite dans les graves que dans les aigus. */
+export const cents = (hertz: number) => 1200 * Math.log2(hertz / OPEN);
+
+/** Ce qu'on doit entendre à chaque moment : rien pendant l'ouverture, et rien d'autre que la glace pendant le silence. */
+export function mix(phase: Phase, montee: number) {
+  const up = phase === 'allume' ? 1 : clamp(montee);
+  return {
+    music: plays(phase) ? 0.6 + 0.4 * up : 0,
+    hertz: cutoff(up),
+    wind: phase === 'appel' ? 0.6 : plays(phase) ? 0.35 : 0,
+  };
+}
+
+/** Mène un réglage ailleurs en `time` secondes, à 2 % près, en partant d'où il en est : jamais de saut, donc jamais de clic. */
+export function ramp(param: Pick<AudioParam, 'cancelScheduledValues' | 'setTargetAtTime'>, to: number, at: number, time: number) {
+  param.cancelScheduledValues(at);
+  param.setTargetAtTime(to, at, time / 4);
+}
+
+/**
+ * La place d'un son de plus : des gestes rapides ne doivent pas s'empiler. Trop près du même son, il n'est pas joué.
+ * Sinon, combien d'anciens éteindre, et la part de volume qui lui reste : six sons ensemble ne sont pas plus forts qu'un seul.
+ */
+export function room(voices: readonly Pick<Voice, 'name' | 'at'>[], name: Effect, at: number) {
+  if (voices.some((v) => v.name === name && Math.abs(at - v.at) < GAP)) return null;
+  const count = Math.min(VOICES, voices.length + 1);
+  return { drop: voices.length + 1 - count, share: 1 / Math.sqrt(count) };
+}
+
+/** Fond la fin d'un son dans son début, sur `n` valeurs. Renvoie où boucler pour qu'on n'entende pas le raccord. */
+export function seam(data: Float32Array, n: number) {
+  const end = data.length - n;
+  for (let i = 0; i < n; i++) data[i] = data[i]! * Math.sqrt(i / n) + data[end + i]! * Math.sqrt(1 - i / n);
+  return end;
+}
+
+/** En navigation privée, la mémoire du navigateur peut être fermée : on fait sans. */
+const safely = <R>(fn: () => R) => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
+
+/** Branche la table de mixage : la musique sous sa glace, le vent et les sons brefs, puis l'autre côté, la sortie et un limiteur. */
+function plug(music: HTMLAudioElement) {
+  // iPhone en mode silencieux : Safari tairait la glace, puis laisserait passer la musique. Ici tout s'entend, comme une vidéo ; 'ambient' ferait tout taire.
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+  if (audioSession) audioSession.type = 'playback';
+  const ctx = new AudioContext({ latencyHint: 'balanced' }); // un peu de réserve : le dessin occupe déjà la machine
+  const veil = (hertz: number) => new BiquadFilterNode(ctx, { type: 'lowpass', Q: -3, frequency: OPEN, detune: cents(hertz) });
+  const mute = () => new GainNode(ctx, { gain: 0 });
+  const [tape, level, wind] = [mute(), mute(), mute()];
+  const ice = veil(mix(get('phase'), get('montee')).hertz);
+  const under = veil(get('dessous') ? UNDER : OPEN);
+  const out = new GainNode(ctx, { gain: OUT });
+  const limiter = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.2 });
+  ctx.createMediaElementSource(music).connect(tape).connect(ice).connect(level).connect(under);
+  wind.connect(under).connect(out).connect(limiter).connect(ctx.destination);
+  return { ctx, tape, level, wind, ice, under, out };
+}
+
+/** Le son de la page : il suit l'histoire tout seul, et reste muet pour chaque fichier qui manque. */
+export class Sound {
+  // La musique est jouée au fil du téléchargement. Dépliée en mémoire, elle prendrait 90 Mo sur un téléphone, et il faudrait l'avoir reçue en entier.
+  private music = new Audio();
+  private sounds = new Map<string, AudioBuffer>();
+  private voices: Voice[] = [];
+  private desk: ReturnType<typeof plug> | null = null;
+  private awake = false;
+  private asked = false;
+  private blessed = false;
+  private nap?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    if (safely(() => localStorage.getItem(MEMORY)) === 'non') set('son', false);
+    on('phase', (phase, before) => {
+      this.load();
+      if (phase === before) return;
+      // Le silence tombe d'un coup ; quand l'histoire recommence, tout s'éloigne doucement.
+      this.follow(phase === 'silence' ? 0.15 : phase === 'ouverture' ? 2 : 0.3);
+      if (phase === 'silence') this.crack();
+      else if (phase === 'montee') {
+        this.music.pause();
+        this.music.currentTime = SCORE.start;
+        this.tend();
+      } else if (phase === 'allume') {
+        this.hit('clochette', { level: 0.5, pan: -0.15 });
+        this.hit('verre', { level: 0.35, pan: 0.25 }, 0.45);
+      }
+    });
+    on('montee', () => this.follow(0.25));
+    on('dessous', (under) => this.slide(this.desk?.under.detune, under ? cents(UNDER) : 0, 1.5));
+    on('son', (son, before) => {
+      if (son === before) return;
+      safely(() => localStorage.setItem(MEMORY, son ? 'oui' : 'non'));
+      if (!son) return this.sleep();
+      this.load();
+      this.unlock();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.sleep();
+      else if (get('son')) this.wake();
+    });
+    this.music.addEventListener('ended', () => this.tend());
+    this.music.addEventListener('timeupdate', () => {
+      const left = this.music.duration - this.music.currentTime;
+      if (left < TAIL) this.slide(this.desk?.tape.gain, 0, Math.max(left, 0.05));
+    });
+  }
+
+  /**
+   * À appeler à chaque fin de geste : doigt levé, touche relâchée, clic. Les navigateurs n'acceptent le son que là, et un iPhone
+   * peut le reprendre à tout moment (appel, écran verrouillé) : chaque geste vérifie donc que tout tourne encore.
+   */
+  unlock() {
+    if (!get('son')) return;
+    const first = !this.desk;
+    this.desk ??= plug(this.music);
+    if (this.awake && this.desk.ctx.state === 'running') this.tend();
+    else this.wake();
+    if (!this.blessed) this.bless();
+    if (first && get('phase') === 'silence') this.crack();
+  }
+
+  /** Temps écoulé depuis le début de la montée, tel qu'on l'entend. Rien si la musique ne joue pas : la lumière monte alors seule. */
+  get since(): number | null {
+    if (!this.desk || !this.awake || this.desk.ctx.state !== 'running' || this.music.paused || this.music.readyState < 3) return null;
+    return this.music.currentTime - SCORE.start - (this.desk.ctx.outputLatency || 0);
+  }
+
+  /** Un son bref pour un geste du visiteur, par exemple une boule qu'on accroche. */
+  play(name: Effect, hit?: Hit) {
+    if (get('phase') !== 'silence') this.hit(name, hit);
+  }
+
+  /** Rien n'est demandé avant que la page soit prête, ni tant qu'on ne veut pas de son. */
+  private async load() {
+    if (this.asked || get('phase') === 'chargement' || !get('son')) return;
+    this.asked = true;
+    const list: Record<string, number> = await fetch(`${FOLDER}liste.json`).then((r) => r.json()).catch(() => ({}));
+    if (list.musique) {
+      this.music.src = `${FOLDER}musique.m4a`;
+      set('audible', true);
+      this.tend();
+    }
+    const decoder = new OfflineAudioContext(2, 1, 48_000);
+    for (const name of ['glace', 'clochette', 'verre', 'vent']) {
+      if (!list[name]) continue;
+      fetch(`${FOLDER}${name}.m4a`).then((r) => r.arrayBuffer()).then((file) => decoder.decodeAudioData(file)).then((buffer) => {
+        this.sounds.set(name, buffer);
+        this.blow();
+      }).catch(() => {});
+    }
+  }
+
+  private wake() {
+    if (!this.desk) return;
+    clearTimeout(this.nap);
+    this.awake = true;
+    this.desk.ctx.resume().catch(() => {});
+    this.slide(this.desk.out.gain, OUT, 1);
+    this.blow();
+    this.follow(this.rise);
+    this.tend();
+  }
+
+  /** Baisse tout, puis laisse la machine se reposer. */
+  private sleep() {
+    if (!this.desk) return;
+    const { ctx, out } = this.desk;
+    this.awake = false;
+    this.slide(out.gain, 0, 0.3);
+    clearTimeout(this.nap);
+    this.nap = setTimeout(() => {
+      this.music.pause();
+      ctx.suspend().catch(() => {});
+    }, 500);
+  }
+
+  /** Secondes pour faire venir la musique : vite quand la lumière monte, doucement si la fête a déjà commencé. */
+  private get rise() {
+    return get('phase') === 'allume' ? 3 : 0.3;
+  }
+
+  /** La musique tourne seulement quand on doit l'entendre. Arrivée au bout, ou arrêtée par le téléphone, elle repart. */
+  private tend() {
+    if (!this.awake || !plays(get('phase')) || !this.music.paused) return;
+    this.music.play().then(() => this.slide(this.desk?.tape.gain, 1, this.rise)).catch(() => {});
+  }
+
+  /** Safari ne laisse jouer plus tard que ce qui a déjà démarré pendant un geste : on lance la musique et on l'arrête aussitôt. */
+  private bless() {
+    if (!this.music.paused) {
+      this.blessed = true;
+      return;
+    }
+    const started = this.music.play();
+    this.music.pause();
+    started.then(() => (this.blessed = true), (e: DOMException) => (this.blessed = e.name !== 'NotAllowedError'));
+  }
+
+  /** Règle la musique, sa glace et le vent d'après l'histoire. */
+  private follow(time: number) {
+    const { music, hertz, wind } = mix(get('phase'), get('montee'));
+    this.slide(this.desk?.level.gain, music, time);
+    this.slide(this.desk?.ice.detune, cents(hertz), time);
+    this.slide(this.desk?.wind.gain, wind, wind ? 4 : time);
+  }
+
+  private slide(param: AudioParam | undefined, to: number, time: number) {
+    if (param && this.desk) ramp(param, to, this.desk.ctx.currentTime, time);
+  }
+
+  /** Lance le vent une fois pour toutes, en boucle : ensuite, seul son volume change. */
+  private blow() {
+    const buffer = this.sounds.get('vent');
+    if (!buffer || !this.desk) return;
+    this.sounds.delete('vent');
+    const n = Math.floor(Math.min(3, buffer.duration / 3) * buffer.sampleRate);
+    let end = 0;
+    for (let c = 0; c < buffer.numberOfChannels; c++) end = seam(buffer.getChannelData(c), n);
+    const source = new AudioBufferSourceNode(this.desk.ctx, { buffer, loop: true, loopEnd: end / buffer.sampleRate });
+    source.connect(this.desk.wind);
+    source.start();
+  }
+
+  /** Un seul craquement, court et sec, même si le fichier en contient plusieurs. */
+  private crack() {
+    this.hit('glace', { level: 0.7 }, 0, 0.8);
+  }
+
+  private async hit(name: Effect, { level = 1, rate = 1, pan = 0 }: Hit = {}, after = 0, length = 0) {
+    const { desk } = this;
+    const buffer = this.sounds.get(name);
+    if (!desk || !buffer || !this.awake) return;
+    const { ctx, under } = desk;
+    if (ctx.state !== 'running') {
+      // Au premier geste, le son met un instant à partir. S'il tarde trop, le moment est passé : mieux vaut se taire.
+      const asked = performance.now();
+      const ready = await ctx.resume().then(() => performance.now() - asked < 600, () => false);
+      if (!ready) return;
+    }
+    const at = ctx.currentTime + after;
+    const place = room(this.voices, name, at);
+    if (!place) return;
+    for (const old of this.voices.splice(0, place.drop)) {
+      ramp(old.gain.gain, 0, ctx.currentTime, 0.08);
+      old.source.stop(ctx.currentTime + 0.1);
+    }
+    const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: rate });
+    const gain = new GainNode(ctx, { gain: level * place.share });
+    source.connect(gain).connect(new StereoPannerNode(ctx, { pan })).connect(under);
+    source.start(at);
+    if (length) {
+      ramp(gain.gain, 0, at + length - 0.3, 0.3);
+      source.stop(at + length);
+    }
+    const voice = { name, at, source, gain };
+    this.voices.push(voice);
+    source.onended = () => (this.voices = this.voices.filter((v) => v !== voice));
+  }
+}

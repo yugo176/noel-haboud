@@ -38,8 +38,9 @@ export interface State {
   /** Vœux reçus, puis celui qu'on est en train de lire. */
   voeux: Wish[];
   voeu: Wish | null;
-  /** Le visiteur veut-il du son ? */
+  /** Le visiteur veut-il du son ? Et y a-t-il quelque chose à entendre ? */
   son: boolean;
+  audible: boolean;
 }
 
 type Listener<K extends keyof State> = (value: State[K], before: State[K]) => void;
@@ -58,6 +59,7 @@ const state: State = {
   voeux: [],
   voeu: null,
   son: true,
+  audible: false,
 };
 const listeners = new Map<keyof State, Set<Listener<never>>>();
 

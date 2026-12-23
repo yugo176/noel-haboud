@@ -1,11 +1,16 @@
+import { BAR, CLIMB, FIRST } from '../audio/score';
 import { get, set } from '../state';
 
 const TOP = 3.02; // hauteur de la pointe de l'étoile
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Durées, en secondes. */
-export const TEMPO = { appel: 2.4, retour: 0.9, silence: 1.0, montee: 5.6, seul: 15 };
+export const TEMPO = { appel: 2.4, retour: 0.9, silence: 1.0, etoile: 0.24, seul: 15 };
+
+/** Part de hauteur atteinte à chaque temps fort : un étage de branches par mesure, puis l'étoile. */
+const STEPS = [0.02, 0.2, 0.375, 0.55, 0.715, 0.862];
 
 /** Le fil de l'histoire : il ne connaît ni la caméra ni le dessin, seulement des hauteurs et des durées. */
 export class Story {
@@ -19,6 +24,8 @@ export class Story {
   /** Fissure : longueur et éclat. */
   grow = 0;
   gold = 0;
+  /** Temps de la montée tel qu'on l'entend, ou rien si la musique se tait. */
+  clock: () => number | null = () => null;
   private held = false;
   private t = 0;
   private idle = 0;
@@ -113,17 +120,25 @@ export class Story {
       this.depth = -0.25;
       if (this.t >= TEMPO.silence) this.begin('montee');
     } else if (phase === 'montee') {
-      const u = clamp(this.t / TEMPO.montee);
-      // Un départ franc, une montée régulière, puis on retient son souffle avant l'étoile.
-      const h = u < 0.86 ? 0.93 * Math.pow(u / 0.86, 1.18) : 0.93 + 0.07 * ease((u - 0.86) / 0.14);
+      // L'étoile doit tomber sur la dernière note. Une image a tardé : on rattrape la musique. Elle démarre tard : on l'attend un peu.
+      const late = (this.clock() ?? this.t) - this.t;
+      if (late > 0) this.t += Math.min(late, dt * 2);
+      else if (late > -1) this.t -= Math.min(-late, dt * 0.6);
+      const bar = (this.t - FIRST) / BAR;
+      const k = Math.max(0, Math.min(4, Math.floor(bar)));
+      const f = clamp(bar - k);
+      // La lumière bondit d'un étage à chaque temps fort, puis ralentit sans jamais s'arrêter.
+      const up = 0.45 * f + 0.55 * (1 - (1 - f) ** 3);
+      const star = ease(clamp((this.t - CLIMB) / TEMPO.etoile));
+      const h = bar < 0 ? STEPS[0]! * ease(clamp(this.t / FIRST)) : lerp(lerp(STEPS[k]!, STEPS[k + 1]!, up), 1, star);
       this.front = -0.12 + (TOP + 0.12) * h;
       this.depth = this.front;
-      this.spark = ease(clamp(u * 7)) * ease(clamp((1 - u) * 9));
+      this.spark = ease(clamp(this.t * 3)) * (0.55 + 0.6 * Math.exp(-f * 3.2)) * (1 - star);
       this.snow = ease(clamp((this.t - 0.4) / 2.6));
       this.gold = 0.12 + 0.88 * Math.exp(-Math.abs(this.t - 0.1) * 2.4) * clamp(this.t * 12);
-      this.flash = u > 0.93 ? ease(clamp((u - 0.93) / 0.07)) : 0;
+      this.flash = star;
       set('montee', h);
-      if (u >= 1) {
+      if (star >= 1) {
         this.front = this.depth = 9;
         this.begin('allume');
       }

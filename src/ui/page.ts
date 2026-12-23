@@ -46,4 +46,5 @@ export function page() {
 
   sound.addEventListener('click', () => set('son', !get('son')));
   on('son', (yes) => sound.setAttribute('aria-pressed', String(yes)));
+  on('audible', (yes) => (sound.hidden = !yes));
 }

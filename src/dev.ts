@@ -2,12 +2,13 @@ import * as T from 'three';
 import { LEVELS } from './render/quality';
 import { FRAMES } from './scene/orbit';
 import { get, set } from './state';
+import type { Sound } from './audio/sound';
 import type { Stage } from './stage';
 
 type Look = Partial<Record<'angle' | 'zoom' | 'target' | 'tall' | 'wide' | 'height', number>> & { front?: number; depth?: number };
 
 /** Outils de mise au point, absents de la version publiée : captures et mesures depuis la console. */
-export function install(stage: Stage) {
+export function install(stage: Stage, sound: Sound) {
   const { pipe, orbit, canvas, renderer } = stage;
   const grab = async (name: string) => {
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.93));
@@ -47,7 +48,7 @@ export function install(stage: Stage) {
   };
   Object.assign(window, {
     app: {
-      T, FRAMES, LEVELS, stage, get, set, grab,
+      T, FRAMES, LEVELS, stage, sound, get, set, grab,
       /** Rend une image finie et l'enregistre dans .tmp/shots. */
       async save(name: string, o: Look = {}, n = 64, w = 1536, h = 864) {
         look(o, w, h);

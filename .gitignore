@@ -6,3 +6,6 @@ sources
 .env*
 *.blend1
 apercu
+
+# La musique d’origine : seule sa version préparée, dans public/audio, est publiée.
+public/*.mp3
