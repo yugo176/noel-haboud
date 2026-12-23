@@ -27,7 +27,7 @@ export interface State {
   montee: number;
   /** Vrai si le sapin s'est allumé tout seul, faute de geste : le premier geste rejouera la scène. */
   seul: boolean;
-  /** Vrai pendant que l'œil fait tout seul le tour du sapin qui vient de s'allumer : l'image reste nue. */
+  /** Vrai pendant que l'œil fait tout seul le tour du sapin qui s'allume : l'image reste nue. */
   tour: boolean;
   /** Vrai quand on s'est approché du sapin : les mots s'effacent. */
   pres: boolean;

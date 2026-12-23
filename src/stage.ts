@@ -539,16 +539,15 @@ export class Stage {
     on('confie', (wish) => wish && orbit.zoomBy(0));
     // On lit un vœu : le sapin s'arrête de tourner.
     on('voeu', (wish) => wish && orbit.settle());
-    on('phase', (phase, before) => {
+    on('phase', (phase) => {
       if (phase === 'silence') setTimeout(() => this.tune(), 600);
       // Une fois l'étoile allumée, on s'approche doucement.
       if (phase === 'allume') orbit.glide(FRAMES.rest, this.calm.matches ? 0 : 5);
-      // Il vient de s'allumer : on en fait le tour, puis la main est au visiteur.
-      if (phase !== 'allume') orbit.settle();
-      else if (before === 'montee' && !this.calm.matches) {
+      // On en fait le tour pendant qu'il s'allume, puis la main est au visiteur.
+      if (phase === 'montee' && !this.calm.matches) {
         orbit.tour(LAP);
         set('tour', true);
-      }
+      } else if (phase !== 'allume') orbit.settle();
     });
   }
 }

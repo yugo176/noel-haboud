@@ -471,6 +471,19 @@ for (const c of cand) {
   const t = c.p[1] / P.height;
   if (baubles.length < 66 && far(baubles, c.p, lerp(0.29, 0.17, t))) baubles.push(c);
 }
+// On tourne autour du sapin : aucun côté ne doit en montrer moins que la face. On complète les plus pauvres, un peu plus serré.
+const seen = (a, list) => list.filter((o) => Math.cos(o.a - a) > Math.cos(65 * Math.PI / 180)).length;
+const side = Array.from({ length: 24 }, (_, i) => (i * Math.PI) / 12);
+const most = Math.max(...side.map((a) => seen(a, baubles)));
+log('boules visibles selon le côté, avant', side.map((a) => seen(a, baubles)).join(' '));
+for (let n = 0; n < 16; n++) {
+  const poor = side.map((a) => [seen(a, baubles), a]).sort((x, y) => x[0] - y[0])[0];
+  if (poor[0] >= most - 1) break;
+  const more = cand.filter((c) => Math.cos(c.a - poor[1]) > 0.72 && !baubles.includes(c) && far(baubles, c.p, lerp(0.24, 0.15, c.p[1] / P.height)));
+  if (!more.length) break;
+  baubles.push(more[0]);
+}
+log('boules visibles selon le côté, après', side.map((a) => seen(a, baubles)).join(' '));
 for (const c of cand) if (spare.length < 160 && far(baubles, c.p, 0.1) && far(spare, c.p, 0.095)) spare.push(c);
 const hang = (list) => list.map((c, i) => {
   const t = c.p[1] / P.height, R = lerp(0.066, 0.036, t) * [1, 0.8, 0.64][i % 3];

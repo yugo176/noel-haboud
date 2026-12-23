@@ -8,8 +8,8 @@ export const SCORE = { start: 3.1, star: 10.355, beat: 0.45 };
 export const CLIMB = SCORE.star - SCORE.start;
 export const BAR = 3 * SCORE.beat;
 export const FIRST = CLIMB - 5 * BAR;
-/** Une fois l'étoile allumée, l'œil fait le tour du sapin en douze mesures. */
-export const LAP = 12 * BAR;
+/** L'œil part avec la lumière et passe derrière le sapin quand l'étoile s'allume : il reste un demi-tour, en six mesures, pour revenir devant. */
+export const LAP = CLIMB + 6 * BAR;
 
 /** Le morceau est en fa majeur, et la clochette sonne un quart de ton sous le fa : à cette vitesse, elle joue la note demandée (69 : le la du diapason). */
 const tuned = (note: number) => (440 * 2 ** ((note - 69) / 12)) / 2715.7;
