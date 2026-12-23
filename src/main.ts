@@ -9,8 +9,8 @@ try {
   await stage.load((part) => set('chargement', part));
   const sound = new Sound();
   stage.story.clock = () => sound.since;
-  // Un navigateur n'accepte le son qu'à la fin d'un geste.
-  for (const end of ['pointerup', 'keyup', 'click']) addEventListener(end, () => sound.unlock());
+  // Un navigateur n'accepte le son qu'à la fin d'un geste. Après un long appui, certains iPhone refusent pointerup et acceptent touchend.
+  for (const end of ['pointerup', 'touchend', 'keyup', 'click']) addEventListener(end, () => sound.unlock());
   if (import.meta.env.DEV) (await import('./dev')).install(stage, sound);
   stage.start();
 } catch (error) {

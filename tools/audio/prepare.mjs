@@ -19,7 +19,7 @@ const SQUEEZE = 6; // décibels de crêtes qu'on accepte de raboter ; au-delà, 
 const KINDS = {
   musique: { hint: ['musique', 'music'], words: /musi(que|c)/, level: -16, rate: '160k' },
   vent: { hint: ['vent', 'wind'], words: /\bvents?\b|wind(?!ow|ing| ?chime)/, level: -30, rate: '96k', keep: 24 },
-  glace: { hint: ['glace', 'ice', 'crack'], words: /\bglace|\bice(?!land)|crack(?!l)|craqu/, level: -20, rate: '96k', keep: 1.5 },
+  glace: { hint: ['glace', 'ice', 'crack'], words: /\bglace|\bice(?!land)|(?<!nut ?)crack(?!l)|craqu/, level: -20, rate: '96k', keep: 1.5 },
   verre: { hint: ['verre', 'glass'], words: /verre|glass/, level: -20, rate: '96k', keep: 3.5 },
   clochette: { hint: ['clochette', 'bell'], words: /cloch|chime|bell(?![aeiouy])/, level: -20, rate: '96k', keep: 5 },
 };
@@ -41,12 +41,8 @@ const clock = (s) => (s < 60 ? `${fr(s)} s` : `${Math.floor(s / 60)} min ${Strin
 const either = (words) => [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' ou ');
 const quote = (s) => `« ${s} »`;
 
-/** Durée d'un fichier en secondes, ou rien si ce n'est pas un son. */
-function duration(file) {
-  const { out } = run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', file]);
-  const info = JSON.parse(out.toString() || '{}');
-  return info.streams?.length ? Number(info.format?.duration) || 0 : null;
-}
+/** Durée d'un fichier en secondes, ou rien si ce n'est pas un son. On le lit en entier : la durée que certains annoncent est fausse. */
+const duration = (file) => run('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', '-']).out.length / 16000 || null;
 
 /** Volume ressenti et crête, mesurés par loudnorm. Une seconde de silence en plus : il ne sait pas mesurer un son trop bref. */
 function measure(file, filters = 'anull') {
@@ -120,6 +116,7 @@ function convert({ file, length }, name) {
 }
 
 /* ---------- reconnaître les fichiers ---------- */
+for (const p of [FROM, TO]) if (fs.existsSync(p) && !fs.statSync(p).isDirectory()) stop(`${p} est un fichier : il faut indiquer un dossier.`);
 const inside = path.relative(FROM, TO);
 if (!inside || !(inside.startsWith('..') || path.isAbsolute(inside))) stop('Le dossier de sortie ne peut pas être dans celui des originaux.');
 
@@ -169,7 +166,7 @@ for (const s of sounds) {
 
 /* ---------- convertir et raconter ---------- */
 console.log(`\nOriginaux : ${FROM}`);
-if (!sounds.length) console.log('Aucun son à préparer.');
+if (!sounds.length) console.log(fs.existsSync(FROM) ? 'Aucun son à préparer.' : "Ce dossier n'existe pas.");
 for (const name of NAMES.filter((k) => found[k])) {
   const { show } = found[name];
   process.stdout.write(`  ${`${name}.m4a`.padEnd(15)}`);
@@ -187,19 +184,28 @@ for (const name of NAMES.filter((k) => found[k])) {
 }
 
 // Un son préparé une fois précédente reste valable : la liste dit ce qui est vraiment dans le dossier.
-const ready = NAMES.filter((k) => fs.existsSync(path.join(TO, `${k}.m4a`)));
+const ready = {};
+for (const name of NAMES) {
+  const file = path.join(TO, `${name}.m4a`);
+  if (!fs.existsSync(file)) continue;
+  const length = duration(file);
+  if (length) ready[name] = +length.toFixed(2);
+  else notes.push(`${name}.m4a, déjà dans le dossier de sortie, n'est pas un son lisible : la page l'ignorera. Le mieux est de l'effacer.`);
+}
 for (const name of NAMES.filter((k) => !found[k])) {
-  if (ready.includes(name)) {
-    notes.push(`${name} : pas d'original cette fois, la version déjà préparée est gardée.`);
+  if (ready[name]) {
+    notes.push(`${name} : pas d'original cette fois, la version déjà préparée est gardée. Pour l'enlever, effacer ${name}.m4a du dossier de sortie, puis relancer.`);
     continue;
   }
   const long = name === 'musique' && sounds.find((s) => s.length >= LONG);
   const maybe = long ? ` Si c'est ${long.show}, le renommer ${quote(name + path.extname(long.file).toLowerCase())}.` : '';
   notes.push(`Il manque ${name} : déposer un fichier dont le nom contient ${either(KINDS[name].hint.map(quote))}.${maybe}`);
 }
-if (ready.length) {
-  const durations = Object.fromEntries(ready.map((k) => [k, +duration(path.join(TO, `${k}.m4a`)).toFixed(2)]));
-  fs.writeFileSync(path.join(TO, 'liste.json'), JSON.stringify(durations, null, 2) + '\n');
-  console.log(`Écrits dans : ${TO}`);
+// Le dernier son retiré, la liste est vidée : sinon la page le chercherait encore.
+const list = path.join(TO, 'liste.json');
+const any = Object.keys(ready).length > 0;
+if (any || fs.existsSync(list)) {
+  fs.writeFileSync(list, JSON.stringify(ready, null, 2) + '\n');
+  console.log(`${any ? 'Sons prêts dans' : 'Plus aucun son dans'} : ${TO}`);
 }
 if (notes.length) console.log(`\nÀ savoir :\n${notes.map((n) => `  - ${n}`).join('\n')}`);

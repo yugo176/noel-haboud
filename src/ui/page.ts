@@ -3,12 +3,12 @@ import { get, on, set, type Phase } from '../state';
 const $ = <E extends HTMLElement>(q: string) => document.querySelector<E>(q)!;
 const finger = matchMedia('(pointer: coarse)');
 
-/** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. */
+/** Une seule phrase à la fois, et rien du tout pendant que la lumière monte. \u2060 : jamais de retour à la ligne après ce trait d'union. */
 function hint(phase: Phase, full: boolean): string {
   if (phase === 'panne') return 'Ce navigateur ne sait pas animer le sapin. Essayez avec une version récente de Chrome, Safari ou Firefox.';
   const touch = finger.matches;
   if (phase === 'appel' && full) return 'Relâchez.';
-  if (phase === 'allume' && get('seul')) return touch ? 'Posez le doigt sur la glace pour l’allumer vous-même.' : 'Appuyez sur la glace pour l’allumer vous-même.';
+  if (phase === 'allume' && get('seul')) return touch ? 'Posez le doigt sur la glace pour l’allumer vous-\u2060même.' : 'Appuyez sur la glace pour l’allumer vous-\u2060même.';
   if (phase !== 'ouverture') return '';
   if (get('hatif')) return touch ? 'Gardez le doigt un peu plus longtemps.' : 'Gardez le bouton enfoncé un peu plus longtemps.';
   return touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.';

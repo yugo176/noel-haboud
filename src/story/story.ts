@@ -88,8 +88,9 @@ export class Story {
     set('phase', 'ouverture');
   }
 
-  /** La lumière du vrai sapin redescend vers la glace. */
+  /** La lumière du vrai sapin redescend vers la glace, et ce qui restait de l'éclat de l'étoile s'éteint. */
   private sink(dt: number) {
+    this.flash = this.flash > 0.01 ? this.flash * Math.exp(-dt * 3.5) : 0;
     if (this.front <= -1) return;
     this.front = Math.min(this.front, TOP) - dt * 3.4;
     this.spark = 0.6;

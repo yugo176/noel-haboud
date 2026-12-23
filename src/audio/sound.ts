@@ -108,9 +108,12 @@ export class Sound {
   private list?: Promise<Record<string, number>>;
   private asked = false;
   private blessed = false;
-  private nap?: ReturnType<typeof setTimeout>;
-  // Quand la montée a commencé, et la dernière fois que la lumière a bougé.
-  private began = 0;
+  // Une seule attente à la fois : avant de s'endormir, ou pour vérifier qu'on est bien réveillé.
+  private later?: ReturnType<typeof setTimeout>;
+  // Dernier geste reçu alors que le son n'était encore jamais parti. Infini : aucun geste pour l'instant.
+  private opened = Infinity;
+  // Secondes de montée déjà parcourues par la lumière, et la dernière fois qu'elle a bougé.
+  private lit = 0;
   private moved = 0;
 
   constructor() {
@@ -122,7 +125,8 @@ export class Sound {
       this.follow(phase === 'silence' ? 0.15 : phase === 'ouverture' ? 2 : 0.3);
       if (phase === 'silence') this.crack();
       else if (phase === 'montee') {
-        this.began = this.moved = performance.now();
+        this.lit = 0;
+        this.moved = performance.now();
         this.music.pause();
         this.tend();
       } else if (phase === 'allume') {
@@ -131,12 +135,18 @@ export class Sound {
       }
     });
     on('montee', () => {
-      this.moved = performance.now();
+      if (get('phase') !== 'montee') return;
+      const now = performance.now();
+      // La lumière suit la musique. Sans elle, elle avance image par image, de 50 ms au plus : onglet caché, elle s'arrête.
+      this.lit = this.since ?? this.lit + Math.min(now - this.moved, 50) / 1000;
+      this.moved = now;
       this.follow(0.25);
     });
     on('dessous', (under) => this.slide(this.desk?.under.detune, under ? cents(UNDER) : 0, 1.5));
     on('son', (son, before) => {
       if (son === before) return;
+      // Le sapin s'est allumé en silence, et le premier appui est pour ce bouton. Doigt levé, la musique part ; le clic qui suit aussitôt ne doit pas la couper.
+      if (!son && plays(get('phase')) && performance.now() - this.opened < 700) return queueMicrotask(() => set('son', true));
       safely(() => localStorage.setItem(MEMORY, son ? 'oui' : 'non'));
       if (!son) return this.sleep();
       this.load();
@@ -145,6 +155,13 @@ export class Sound {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.sleep();
       else if (get('son')) this.wake();
+    });
+    // Pause demandée depuis le téléphone ou les écouteurs : elle vaut le bouton de la page. Sinon, le geste suivant relancerait la musique.
+    navigator.mediaSession?.setActionHandler('pause', () => set('son', false));
+    navigator.mediaSession?.setActionHandler('play', () => {
+      if (document.hidden) return;
+      set('son', true);
+      this.unlock();
     });
     this.music.addEventListener('ended', () => this.tend());
     this.music.addEventListener('timeupdate', () => {
@@ -160,8 +177,10 @@ export class Sound {
   unlock() {
     if (!get('son')) return;
     const first = !this.desk;
-    this.desk ??= plug(this.music);
-    if (this.awake && this.desk.ctx.state === 'running') this.tend();
+    const { ctx } = (this.desk ??= plug(this.music));
+    // Chrome fait parfois avancer l'horloge dès la création : le premier geste compte donc toujours.
+    if (first || !ctx.currentTime) this.opened = performance.now();
+    if (this.awake && ctx.state === 'running') this.tend();
     else this.wake();
     if (!this.blessed) this.bless();
     if (first && get('phase') === 'silence') this.crack();
@@ -181,17 +200,21 @@ export class Sound {
   /** Rien n'est demandé avant que la page soit prête. Son coupé, on ne lit que la liste : sans elle, pas de bouton pour le remettre. */
   private async load() {
     if (get('phase') === 'chargement') return;
-    this.list ??= fetch(`${FOLDER}liste.json`).then((r) => r.json()).catch(() => ({}));
+    this.list ??= fetch(`${FOLDER}liste.json`).then((r) => (r.status === 404 ? {} : r.json())).catch(() => {
+      this.list = undefined; // réseau coupé : on redemandera à l'étape suivante
+      return {};
+    });
     const list = await this.list;
     const files = FILES.filter((name) => list[name]);
     set('audible', files.length > 0);
-    if (this.asked || !get('son')) return;
+    if (!files.length || this.asked || !get('son')) return;
     this.asked = true;
     const decoder = new OfflineAudioContext(2, 1, 48_000);
     for (const name of files) {
       const url = `${FOLDER}${name}.m4a`;
       if (name === 'musique') {
         this.music.src = url;
+        this.music.currentTime = this.cue; // le navigateur commence par ce passage : il est prêt quand la lumière part
         this.tend();
         continue;
       }
@@ -204,7 +227,6 @@ export class Sound {
 
   private wake() {
     if (!this.desk) return;
-    clearTimeout(this.nap);
     this.awake = true;
     this.desk.ctx.resume().catch(() => {});
     this.slide(this.desk.out.gain, OUT, 1);
@@ -219,8 +241,8 @@ export class Sound {
     const { ctx, out } = this.desk;
     this.awake = false;
     this.slide(out.gain, 0, 0.3);
-    clearTimeout(this.nap);
-    this.nap = setTimeout(() => {
+    clearTimeout(this.later);
+    this.later = setTimeout(() => {
       this.music.pause();
       ctx.suspend().catch(() => {});
     }, 500);
@@ -231,11 +253,25 @@ export class Sound {
     return get('phase') === 'allume' ? 3 : 0.3;
   }
 
-  /** La musique tourne seulement quand on doit l'entendre. Arrivée au bout, ou arrêtée par le téléphone, elle repart. */
+  /** Où en est la lumière dans le morceau : l'étoile doit s'allumer sur sa note. */
+  private get cue() {
+    return SCORE.start + this.lit;
+  }
+
+  /** Veille à ce que tout tourne. La musique joue seulement quand on doit l'entendre : arrivée au bout, ou arrêtée par le téléphone, elle repart. */
   private tend() {
-    if (!this.awake || !plays(get('phase')) || !this.music.paused) return;
-    // Pendant la montée, elle rejoint la lumière là où elle en est : l'étoile doit s'allumer sur sa note.
-    if (get('phase') === 'montee') this.music.currentTime = SCORE.start + (this.moved - this.began) / 1000;
+    if (!this.desk || !this.awake) return;
+    const { ctx } = this.desk;
+    const at = ctx.currentTime;
+    clearTimeout(this.later);
+    this.later = setTimeout(() => {
+      // Après un appel ou l'écran verrouillé, un iPhone peut dire que le son tourne alors que son horloge est arrêtée : l'éteindre vraiment le relance.
+      if (ctx.state !== 'suspended' && ctx.currentTime === at) ctx.suspend().then(() => ctx.resume()).catch(() => {});
+    }, 400);
+    if (this.music.error) this.music.load(); // le réseau a lâché en route : on redemande le morceau
+    if (!plays(get('phase')) || !this.music.paused) return;
+    // Pendant la montée, elle rejoint la lumière. Déjà au bon endroit, on n'y touche pas : tout saut la fait attendre.
+    if (get('phase') === 'montee' && Math.abs(this.music.currentTime - this.cue) > 0.05) this.music.currentTime = this.cue;
     this.music.play().then(() => this.slide(this.desk?.tape.gain, 1, this.rise)).catch(() => {});
   }
 
