@@ -66,7 +66,7 @@ interface View {
   wide: number;
   /** Distance au tronc quand on n'est pas zoomé, et jusqu'où une lumière peut descendre dans l'image : dessous, il y a les mots. */
   rest: number;
-  low: number;
+  low: [left: number, right: number];
   /** Écran en hauteur : on voit peu de lac de chaque côté du reflet. */
   tall: boolean;
 }
@@ -266,7 +266,7 @@ export class Lueurs {
     Object.assign(l, { base: [NaN, NaN], shown: [9, 9], wait: 0, fresh: 1 });
     if (this.calm.matches) return;
     const view = this.view();
-    const { height, wide, rest, tall } = view;
+    const { height, wide, rest, low, tall } = view;
     // Il tombe à côté du sapin, loin des autres ; plus près de l'îlot si l'on regarde de haut, pour rester dans l'image.
     // Sur un grand écran, toujours à gauche : à droite, le panneau où l'on vient d'écrire est encore là.
     const near = lerp(4.1, 2.8, clamp((height - 0.9) / 1.4));
@@ -275,7 +275,7 @@ export class Lueurs {
     for (const way of tall ? [1, -1] : [-1])
       for (const along of [near, near * 0.88, near * 0.76])
         for (const out of [0.24, 0.32, 0.4, 0.48]) {
-          const spot: Spot = [way * Math.min(0.8 * wide, BROAD / rest + out * wide), height / (rest - along)];
+          const spot: Spot = [way * Math.min(0.8 * wide, BROAD / rest + out * wide), Math.min(height / (rest - along), low[way < 0 ? 0 : 1])];
           const at = this.under(spot, 0, view);
           const free = Math.min(this.free(l, spot), this.free(l, this.show(this.through(...at, 0.55), view)));
           if (free < most + 0.005) continue;
@@ -298,8 +298,9 @@ export class Lueurs {
     const tan = 1 / this.camera.projectionMatrix.elements[5]!;
     const tall = wide < 0.3;
     const rest = Math.max(FRAMES.rest.tall / tan, FRAMES.rest.wide / wide);
-    const low = Math.tan(Math.atan((tall ? 0.7 : 0.77) * tan) + Math.atan((height - FRAMES.rest.target) / rest));
-    return { facing: Math.atan2(x, z), height, wide, rest, low, tall };
+    const down = (part: number) => Math.tan(Math.atan(part * tan) + Math.atan((height - FRAMES.rest.target) / rest));
+    // Les mots sont posés en bas, à gauche sur un grand écran, d'un bord à l'autre sur un téléphone : elles restent au-dessus.
+    return { facing: Math.atan2(x, z), height, wide, rest, low: [down(tall ? 0.56 : 0.5), down(tall ? 0.56 : 0.77)], tall };
   }
 
   /** Combien de vœux, parmi les plus récents, restent devant les yeux. Les autres sont partout sur le lac : à nous de tourner. */
@@ -317,12 +318,12 @@ export class Lueurs {
     const { height, wide, rest, low, tall } = view;
     // Peu nombreuses, elles viennent au premier plan ; ensuite, elles s'étagent jusqu'à l'îlot.
     const many = ease((Math.min(this.lights.length, this.front(view)) - 3) / 6);
-    const high = Math.min(height / (rest - (tall ? 3.4 : lerp(3.9, 2.2, many))), low * 0.8);
     let best = -9;
     let place: Spot = [0, 0];
     for (let k = 0; k < 24; k++) {
       const [a, b] = [(l.dice[1] + k * 0.6180339887) % 1, (l.dice[2] + k * 0.7548776662) % 1];
-      const y = lerp(high, low, b);
+      const deep = low[k % 2 ? 0 : 1];
+      const y = lerp(Math.min(height / (rest - (tall ? 3.4 : lerp(3.9, 2.2, many))), deep * 0.8), deep, b);
       const hi = (tall ? 0.84 : lerp(0.55, 0.86, many)) * wide;
       const lo = Math.min(hi, Math.max(this.edge(y, view) + (tall ? 0.14 : 0.32) / rest, (tall ? 0.6 : lerp(0.36, 0.2, many)) * wide));
       const spot: Spot = [(k % 2 ? -1 : 1) * lerp(lo, hi, a), y];
@@ -406,8 +407,9 @@ export class Lueurs {
 
   /** Est-elle là où il faut ? 0 : oui. 1 : on la voit, mais mal. 2 : on ne la voit plus, elle peut changer de place sans attendre. */
   private astray(l: Light, i: number, front: boolean, mine: boolean, view: View) {
-    const { height, wide, rest, low } = view;
+    const { height, wide, rest } = view;
     const [x, y] = [Math.abs(l.shown[0]), l.shown[1]];
+    const low = view.low[l.shown[0] < 0 ? 0 : 1];
     const along = rest - height / y;
     const gone = x > 1.12 * wide || y > low * 1.4 || (along < 1.2 && x * rest < BROAD * 0.8);
     if (mine) return gone ? 2 : 0;
