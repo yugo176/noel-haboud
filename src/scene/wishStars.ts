@@ -160,7 +160,8 @@ void main(){ vec2 e=gl_FragCoord.xy-vH,k=e/vL.y; float halo=max(0.,1.-dot(k,k)/2
           const slim = Math.max(0, 1 - (height + far * Math.tan(el)) / TREE);
           az = Math.sign(u) * lerp(Math.atan((0.98 * slim) / far) + 0.045, broad, Math.abs(u));
         }
-        const free = Math.min(9, ...this.stars.map((o) => (o.spot ? Math.hypot(wrap(o.spot[0] - az), (o.spot[1] - el) * 1.6) : 9)));
+        let free = 81;
+        for (const { spot } of this.stars) if (spot) free = Math.min(free, wrap(spot[0] - az) ** 2 + ((spot[1] - el) * 1.6) ** 2);
         if (free > most) [turn, rise, most] = [az, el, free];
       }
       s.spot = [turn, rise];

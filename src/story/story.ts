@@ -166,6 +166,11 @@ export class Story {
     else this.dip = { t: 0, from: Math.min(this.front, TOP + 0.1), swap };
   }
 
+  /** Vrai pendant un changement de couleurs. */
+  get recoloring() {
+    return !!this.dip;
+  }
+
   /** Avance le changement de couleurs. Renvoie faux quand il est fini. */
   private recolor(dt: number) {
     const d = this.dip!;

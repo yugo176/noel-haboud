@@ -8,6 +8,7 @@ import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
 import { WishStars } from './scene/wishStars';
 import { World } from './scene/world';
+import type { Gift } from './gift';
 import { get, on, set } from './state';
 import { Crack } from './story/crack';
 import { Story } from './story/story';
@@ -72,6 +73,10 @@ export class Stage {
   /** Dernière fois que quelqu'un a touché la page. */
   private touched = 0;
   private palette = PALETTES[0]!;
+  /** Pendant une photo, les boules qui attendent sous la glace ne se montrent pas. */
+  private posing = false;
+  /** Un appui sur un vœu : on attend de savoir si le doigt reste posé. */
+  private late = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -112,6 +117,7 @@ export class Stage {
     this.crack.draw(this.renderer, this.camera, this.pipe.depth, this.pipe.outW, this.pipe.outH, 0, 0.5, 0.5, [0.5, 1]);
     await this.rhythm();
     addEventListener('resize', () => {
+      if (this.posing) return; // la photo garde son format, même si le clavier du téléphone s'ouvre
       if (get('phase') === 'arrivee') this.orbit.glide(opening(this.aspect), 1);
       else if (get('phase') === 'ouverture') Object.assign(this.orbit, opening(this.aspect));
       this.resize();
@@ -148,6 +154,60 @@ export class Stage {
       requestAnimationFrame(tick);
     });
     if (gaps.length > 3) this.watch.start(gaps.sort((a, b) => a - b)[gaps.length >> 1]!);
+  }
+
+  /** Quelqu'un a décoré ce sapin pour le visiteur : ses boules y sont déjà, d'abord sous la glace. */
+  receive({ balls, from }: Gift) {
+    this.hang.restore(balls);
+    this.pipe.renew();
+    set('boules', this.hang.mine.size);
+    set('offert', from);
+  }
+
+  /**
+   * Une photo du sapin, redessinée à part, au format demandé. La scène ne semble pas bouger : son image du moment reste posée dessus.
+   * each reçoit la photo à mesure qu'elle se révèle, et la part accomplie, de 0 à 1.
+   */
+  async photo(w: number, h: number, each: (picture: HTMLCanvasElement, part: number) => void) {
+    const breath = () => new Promise((done) => (document.hidden ? setTimeout(done) : requestAnimationFrame(done)));
+    // Une boule encore en l'air a le temps d'arriver, et de nouvelles couleurs celui de s'allumer.
+    for (let i = 0; i < 400 && !(this.hang.still && !this.story.recoloring && !this.orbit.gliding); i++) await breath();
+    const { canvas, orbit, pipe } = this;
+    const still = document.createElement('canvas');
+    Object.assign(still, { className: 'instant', width: canvas.width, height: canvas.height });
+    this.show();
+    still.getContext('2d')!.drawImage(canvas, 0, 0);
+    canvas.after(still);
+    const { size, auto } = this;
+    this.auto = false;
+    this.posing = true;
+    const back = orbit.pose(FRAMES.postcard);
+    const expose = async (passes: number, seen?: (part: number) => void) => {
+      this.resize();
+      pipe.restart();
+      for (let i = 1; i <= passes; i++) {
+        orbit.update(0, this.aspect);
+        this.aim();
+        this.draw(false);
+        if (i % 3 && i < passes) continue;
+        pipe.glow(this.camera);
+        this.show();
+        seen?.(i / passes);
+        await breath();
+      }
+    };
+    try {
+      this.size = [w, h];
+      await expose(48, (part) => each(canvas, part));
+    } finally {
+      this.posing = false;
+      this.size = size;
+      back();
+      await expose(12);
+      still.remove();
+      this.last = performance.now();
+      this.auto = auto;
+    }
   }
 
   get aspect() {
@@ -317,7 +377,7 @@ export class Stage {
     this.lueurs.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
     this.wishStars.draw(renderer, pipe.depth, pipe.outW, pipe.outH, story.open);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
-    this.hang.draw(renderer, camera, pipe, this.time);
+    if (!this.posing) this.hang.draw(renderer, camera, pipe, this.time);
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
   }
@@ -359,22 +419,28 @@ export class Stage {
 
   /** Le doigt a touché l'image sans glisser, et le sapin est allumé : une branche reçoit une boule, une boule du visiteur retourne au lac. */
   private tap(x: number, y: number) {
-    if (get('phase') !== 'allume') return;
+    if (get('phase') !== 'allume' || get('passage')) return;
     const { camera, hang, pipe } = this;
     const b = this.canvas.getBoundingClientRect();
     const px = ((x - b.left) / b.width) * 2 - 1;
     const py = 1 - ((y - b.top) / b.height) * 2;
     const reach = (this.phone ? 34 : 22) / b.height;
     const taken = hang.mineAt(px, py, camera, reach);
-    if (taken !== null) hang.drop(taken, camera, pipe);
-    else {
+    if (taken === null) {
       const chosen = hang.waitingAt(px, py, camera, reach) ?? undefined;
-      const slot = chosen ? hang.near(camera) : this.onTree(px, py) ? hang.near(camera, px, py) : null;
-      if (slot === null) return;
-      hang.hang(slot, camera, this.calm.matches, chosen);
+      return this.give(chosen ? hang.near(camera) : this.onTree(px, py) ? hang.near(camera, px, py) : null, chosen);
     }
+    hang.drop(taken, camera, pipe);
     set('seul', false);
     set('boules', hang.mine.size);
+  }
+
+  /** Accroche une boule de plus, si une place l'attend. chosen : celle que le doigt a choisie sous la glace. */
+  private give(slot: number | null, chosen?: Parameters<Hang['hang']>[3]) {
+    if (slot === null || get('passage')) return;
+    this.hang.hang(slot, this.camera, this.calm.matches, chosen);
+    set('seul', false);
+    set('boules', this.hang.mine.size);
   }
 
   /** Le point visé est-il sur le sapin ? On le regarde dans le plan du tronc. */
@@ -384,7 +450,9 @@ export class Stage {
     const far = Math.hypot(e.x, e.z);
     const k = -(far * far) / Math.min(d.x * e.x + d.z * e.z, -1e-6);
     const p = d.multiplyScalar(k).add(e);
-    return p.y > 0.12 && p.y < 2.8 && Math.hypot(p.x, p.z) < 1.02 * (1 - p.y / 2.8) + 0.1;
+    // Vues de haut, les branches basses qui viennent vers nous passent devant la neige.
+    const low = 0.12 - Math.max(0, e.y - 0.12) / (far - 1);
+    return p.y > low && p.y < 2.8 && Math.hypot(p.x, p.z) < 1.02 * (1 - Math.max(0, p.y) / 2.8) + 0.12;
   }
 
   private listen() {
@@ -396,21 +464,30 @@ export class Stage {
         // Un geste pendant l'arrivée : on ne le fait pas attendre.
         if (get('phase') === 'arrivee') orbit.glide(opening(this.aspect), 1.4);
         const on = this.touch(x, y);
-        // Un vœu sous le doigt : on va le lire, on ne rejoue pas l'allumage.
-        if (!story.ready || this.lueurs.pick(x, y) || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
-        const p = on ?? this.spot();
-        this.crack.aim(p.x, p.z, Math.floor(performance.now()));
-        story.press();
+        if (!story.ready || (!on && get('phase') !== 'ouverture' && get('phase') !== 'arrivee')) return;
+        const go = () => {
+          const p = on ?? this.spot();
+          this.crack.aim(p.x, p.z, Math.floor(performance.now()));
+          story.press();
+        };
+        // Un vœu sous le doigt : un appui bref va le lire, un appui long rejoue l'allumage.
+        if (this.lueurs.pick(x, y)) this.late = window.setTimeout(go, 360);
+        else go();
       },
       release: (tap, x, y) => {
+        clearTimeout(this.late);
         story.release();
+        if (!tap && get('outil') === 'decorer' && this.canvas.matches(':focus-visible')) return this.give(this.hang.near(this.camera));
         // Au clavier, on n'a rien pour viser : c'est le vœu le plus proche qui s'ouvre.
         const reach = tap ? undefined : Infinity;
         const wish = (tap || this.canvas.matches(':focus-visible')) && (this.lueurs.pick(x, y, reach) ?? this.wishStars.pick(x, y, reach));
         if (wish) set('voeu', wish);
         else if (tap) this.tap(x, y);
       },
-      cancel: () => story.release(true),
+      cancel: () => {
+        clearTimeout(this.late);
+        story.release(true);
+      },
       turn: (dx, dy) => {
         story.touch();
         if (get('phase') === 'appel') return;

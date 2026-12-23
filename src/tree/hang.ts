@@ -5,14 +5,15 @@ import { material } from '../render/shared';
 import { BALL, DROP, GILT, lampsNear, tintOf, type Baubles, type Tint } from './baubles';
 import { Cover } from './cover';
 import type { TreeFile } from './data';
+import type { Hung } from '../gift';
 import type { Palette } from './palettes';
 
 /** Durées, en secondes : sous la glace, dans l'air, puis le balancement au bout de la branche. */
 const TIME = { under: 0.8, air: 1.35, swing: 2.4, fade: 0.3, fall: 0.95, sink: 0.7 };
-/** Boules qui flottent sous la glace pendant qu'on décore : place en largeur, puis distance au tronc. Le reflet reste dégagé. */
-const WAITING: [side: number, out: number][] = [[-0.52, 2.72], [0.56, 3.3], [-0.77, 3.42], [0.79, 2.68], [-1, 2.98], [1, 3.12]];
-/** Sur un écran en hauteur : plus près de nous, là où le reflet s'affine. */
-const WAITING_HIGH: typeof WAITING = [[-0.7, 3.7], [0.72, 4.25], [-0.9, 4.4], [0.92, 3.65]];
+/** Boules qui flottent sous la glace pendant qu'on décore : place en largeur, puis distance au tronc. Le reflet reste dégagé, et les mots de gauche aussi. */
+const WAITING: [side: number, out: number][] = [[-0.52, 2.72], [0.56, 3.3], [0.79, 2.68], [1, 3.12], [0.4, 4], [0.8, 4.1]];
+/** Sur un écran en hauteur : près de l'îlot, au-dessus de la rangée des palettes. */
+const WAITING_HIGH: typeof WAITING = [[-0.66, 2.62], [0.7, 2.9], [-0.93, 2.92], [0.95, 2.6]];
 const DUST = 66;
 const ICE = 29; // taille de l'image de la glace, en mètres
 
@@ -66,6 +67,7 @@ export class Hang {
   private trips: Trip[] = [];
   private pool: Idle[] = [];
   private open = 0; // les boules qui attendent montent sous la surface, ou replongent
+  private ready = false;
   private seed = 1;
   private angle: number | null = null;
   private scene = new T.Scene();
@@ -239,21 +241,30 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
   /** Boule du visiteur sous le doigt. reach : distance acceptée, en demi-hauteurs d'image. */
   mineAt(x: number, y: number, camera: T.PerspectiveCamera, reach: number): number | null {
     const metre = this.metre(camera);
+    let best = null as number | null;
+    let least = Infinity;
     for (const i of this.mine) {
-      const r = this.set.hooks[i]![3];
-      if (this.gap(i, x, y, camera) < Math.max(reach * metre, r * 1.15) && !this.trips.some((t) => t.slot === i && !t.landed)) return i;
+      const d = this.gap(i, x, y, camera);
+      if (d >= least || d >= Math.max(reach * metre, this.set.hooks[i]![3] * 1.15) || this.trips.some((t) => t.slot === i && !t.landed)) continue;
+      least = d;
+      best = i;
     }
-    return null;
+    return best;
   }
 
   /** Boule qui attend sous la glace, sous le doigt. */
   waitingAt(x: number, y: number, camera: T.PerspectiveCamera, reach: number): Idle | null {
     if (this.open < 0.5) return null;
+    let best = null as Idle | null;
+    let least = reach * 1.6;
     for (const p of this.pool) {
       const q = this.point.copy(p.at).project(camera);
-      if (p.show > 0.5 && Math.hypot((q.x - x) * camera.aspect, q.y - y) < reach * 1.6) return p;
+      const d = Math.hypot((q.x - x) * camera.aspect, q.y - y);
+      if (p.show <= 0.5 || d >= least) continue;
+      least = d;
+      best = p;
     }
-    return null;
+    return best;
   }
 
   /** Mètres par demi-hauteur d'image, à la distance du sapin. */
@@ -323,12 +334,29 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
     this.trips.push({ slot, tint: this.set.tintAt(slot), home: true, t: 0, from: hole.clone().setY(-0.75), path, hook: V(x, y, z), radius: r, first: r, lean: V(1, 0, 0), landed: true, pierced: false, settle: -1 });
   }
 
-  /** Redonne au sapin les boules d'une visite précédente, sans voyage. */
-  restore(slots: number[]) {
-    for (const i of slots) {
-      if (i < this.set.start || i >= this.set.hooks.length || this.mine.has(i)) continue;
+  /** Rien ne vole en ce moment. */
+  get still() {
+    return !this.trips.length;
+  }
+
+  /** Ce que le visiteur a accroché, pour le retrouver ailleurs. */
+  get hung(): Hung[] {
+    const { balls } = this.palette;
+    return [...this.mine].map((i): Hung => {
+      const [r, g, b, finish] = this.set.tintAt(i);
+      const far = (k: number) => Math.hypot(balls[k]!.color[0] - r, balls[k]!.color[1] - g, balls[k]!.color[2] - b) + Math.abs(balls[k]!.finish - finish);
+      return [i - this.set.start, balls.reduce((best, _, k) => (far(k) < far(best) ? k : best), 0)];
+    });
+  }
+
+  /** Donne au sapin les boules que quelqu'un d'autre y a mises, sans voyage. */
+  restore(balls: Hung[]) {
+    for (const [place, kind] of balls) {
+      const i = place + this.set.start;
+      const ball = this.palette.balls[kind];
+      if (!ball || i >= this.set.hooks.length || this.mine.has(i)) continue;
       this.mine.add(i);
-      this.set.tint(i, tintOf(this.palette, i));
+      this.set.tint(i, [...ball.color, ball.finish]);
       this.set.show(i, 'real', true);
       this.set.show(i, 'mirror', true);
     }
@@ -441,7 +469,9 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
   }
 
   draw(r: T.WebGLRenderer, camera: T.PerspectiveCamera, pipe: Pipeline, time: number) {
-    if (!this.open && !this.trips.length) return;
+    const blank = !this.ready; // premier tracé à blanc : sans lui, la première boule figerait l'image
+    this.ready = true;
+    if (!this.open && !this.trips.length && !blank) return;
     const u = this.uniforms;
     u.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uDepth.value = pipe.depth;
@@ -472,6 +502,10 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
         r.render(this.scene, this.none);
       }
     this.ring.visible = this.dust.visible = true;
+    if (blank) {
+      u.uWhen.value.set(-1, -1, 1);
+      r.render(this.scene, this.none);
+    }
     for (const t of this.trips) {
       this.pose(t);
       r.render(this.scene, this.none);

@@ -5,7 +5,7 @@ const LATER = 5800; // millisecondes après l'étoile : les mots arrivent d'abor
 const finger = matchMedia('(pointer: coarse)');
 
 /** Ce que le visiteur sait déjà : on ne le lui redit pas. */
-const known = { boules: false, voeux: false, dessous: false };
+const known = { boules: false, voeux: false, dessous: false, offert: false };
 
 /**
  * Une phrase. Si elle ne doit pas s'attarder : combien de secondes elle reste, et ce que le visiteur sait ensuite.
@@ -21,16 +21,22 @@ function line(settled: boolean): Line {
   if (phase === 'appel') return [get('geste') >= 1 ? 'Relâchez.' : ''];
   if (phase === 'ouverture') {
     if (get('hatif')) return [touch ? 'Gardez le doigt un peu plus longtemps.' : 'Gardez le bouton enfoncé un peu plus longtemps.'];
-    return [touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.'];
+    const from = get('offert');
+    const gift = from === null ? '' : `${from || 'Quelqu’un'} a décoré ce sapin pour vous.\n`;
+    return [gift + (touch ? 'Posez le doigt sur la glace. Gardez-le.' : 'Appuyez sur la glace. Ne relâchez pas.')];
   }
   if (phase !== 'allume' || get('passage')) return [''];
   const wishes = get('voeux').length > 0;
   if (get('dessous')) return known.dessous ? [''] : [wishes ? 'D’ici, les vœux sont des étoiles.' : 'De ce côté, il n’a jamais neigé.', 8, 'dessous'];
   if (get('seul')) return [touch ? 'Posez le doigt sur la glace\npour l’allumer vous-\u2060même.' : 'Appuyez sur la glace\npour l’allumer vous-\u2060même.'];
   if (get('outil') === 'decorer') {
-    if (get('boules') >= FULL) return ['Le lac n’a plus de boules.\nVotre sapin est complet.'];
+    if (get('boules') >= FULL && !known.boules) return ['Le lac n’a plus de boules.\nVotre sapin est complet.'];
     if (!get('boules')) return ['Il reste des boules sous la glace.\nTouchez une branche.'];
     return [known.boules ? '' : 'Touchez une autre branche,\nou une de vos boules pour la rendre au lac.'];
+  }
+  if (settled && get('offert') !== null && !known.offert) {
+    const n = get('boules');
+    return [`${get('offert') || 'Quelqu’un'} a accroché ${n > 1 ? `${n} boules` : 'une boule'} pour vous.`, 9, 'offert'];
   }
   if (settled && wishes && !known.voeux && !get('voeu')) return ['Touchez une lueur sous la glace\u00a0:\nc’est un vœu.', 14, 'voeux'];
   return [''];
@@ -87,8 +93,8 @@ export function hint(say: HTMLElement) {
   on('geste', (now, before) => {
     if (now >= 1 !== before >= 1) refresh();
   });
-  on('boules', (hung) => {
-    if (hung > 2) known.boules = true;
+  on('boules', (hung, before) => {
+    if (hung > 2 && hung === before + 1) known.boules = true;
     refresh();
   });
   on('voeu', (wish) => {

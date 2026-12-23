@@ -38,6 +38,8 @@ export interface State {
   palette: number;
   /** Nombre de boules accrochées par le visiteur. */
   boules: number;
+  /** Prénom de qui a offert ce sapin, vide s'il n'est pas signé. Rien si personne ne l'a offert. */
+  offert: string | null;
   /** Vœux reçus, puis celui qu'on est en train de lire. */
   voeux: Wish[];
   voeu: Wish | null;
@@ -63,6 +65,7 @@ const state: State = {
   outil: null,
   palette: 0,
   boules: 0,
+  offert: null,
   voeux: [],
   voeu: null,
   confie: null,

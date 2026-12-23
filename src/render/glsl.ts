@@ -67,6 +67,7 @@ vec3 toneAt(vec3 P){ return uMix>0.?textureLod(uHue,(P-BLO)/BSZ,0.).rgb*9.:vec3(
 export const FRAGMENT_HEAD = /* glsl */ `
 precision highp float;
 precision highp int;
+precision highp sampler2D; // sinon, un téléphone lit la profondeur à 50 centimètres près
 layout(location=0) out vec4 oS;   // lumière froide
 layout(location=1) out vec4 oG;   // lumière chaude, et sa part de reflet
 uniform float uMir,uThrough,uSide,uOpen;

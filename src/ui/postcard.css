@@ -1,0 +1,223 @@
+/* L'image du moment, posée sur la scène pendant qu'elle prend la pose. */
+.instant {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Offrir son sapin : la proposition prend la place de la consigne, une fois quelques boules accrochées. */
+#offrir {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--rang) + var(--etage) + 2px);
+  height: 44px;
+  padding: 12px 14px;
+  margin: 0 -14px;
+  color: var(--or);
+  font-size: clamp(16px, 1.25vw, 21px);
+  white-space: nowrap;
+  text-decoration: underline 1px rgb(246 201 131 / 0.5);
+  text-underline-offset: 5px;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.3s, visibility 0s 0.3s;
+}
+#offrir:hover {
+  text-decoration-color: currentColor;
+}
+[data-decor][data-offre] #offrir {
+  visibility: inherit;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.7s 0.35s;
+}
+
+/* La carte de Noël : la même plaque de glace que les vœux et la fiche du sapin. */
+#cadeau {
+  --encre: #eaf1ff;
+  --pale: #cedaf0;
+  --dore: #ffcf87;
+  width: min(760px, 100vw - 32px);
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid rgb(190 215 255 / 0.18);
+  border-radius: 18px;
+  background: rgb(10 20 40 / 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--encre);
+  font: 400 16px/24px Bricolage, system-ui, sans-serif;
+  overflow: hidden;
+}
+#cadeau[open] {
+  display: grid;
+  grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
+}
+#cadeau::backdrop {
+  background: rgb(4 9 24 / 0.5);
+}
+#cadeau form {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+#cadeau canvas {
+  display: block;
+  width: auto;
+  height: min(480px, 100dvh - 34px);
+  aspect-ratio: 4 / 5;
+  background: #071026;
+}
+/* La photo se révèle : d'abord la nuit, puis les lumières. */
+#cadeau canvas {
+  filter: brightness(calc(0.12 + 0.88 * var(--pose, 0))) saturate(calc(0.4 + 0.6 * var(--pose, 0))) blur(calc((1 - var(--pose, 0)) * 9px));
+  transition: filter 0.35s linear;
+}
+.cadeau-fermer {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--pale);
+}
+.cadeau-fermer::before,
+.cadeau-fermer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 19px;
+  border-top: 1.5px solid;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.cadeau-fermer::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+.cadeau-mots {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cadeau-mots h2 {
+  max-width: 8em;
+  font: 400 34px/1.1 Basteleur, Georgia, serif;
+}
+.cadeau-mots p {
+  margin: 14px 0 22px;
+  max-width: 30em;
+  color: var(--pale);
+}
+.cadeau-mots label {
+  color: var(--pale);
+  font-size: 15px;
+}
+.cadeau-mots input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin: 6px 0 18px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgb(190 215 255 / 0.09);
+  color: inherit;
+  font: inherit;
+  caret-color: var(--dore);
+}
+.cadeau-mots button {
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 16px;
+  text-shadow: none;
+}
+#envoyer {
+  background: var(--dore);
+  color: #1a1206;
+  font-weight: 600;
+}
+#envoyer:hover {
+  background: #ffdca6;
+  color: #1a1206;
+}
+#garder {
+  margin-top: 6px;
+  color: var(--dore);
+}
+#garder:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Écran étroit : la photo passe au-dessus. */
+@media (max-width: 699px) {
+  #cadeau {
+    width: min(420px, 100vw - 32px);
+  }
+  #cadeau[open] {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  /* Un tirage posé sur la plaque, entier. */
+  #cadeau canvas {
+    height: min(calc(100dvh - 404px), 100vw);
+    min-height: 210px;
+    margin: 18px auto 0;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px rgb(190 215 255 / 0.25), 0 12px 30px rgb(2 6 18 / 0.6);
+  }
+  .cadeau-mots {
+    padding: 20px 20px 16px;
+  }
+  .cadeau-mots h2 {
+    max-width: none;
+    font-size: 30px;
+  }
+  .cadeau-mots p {
+    margin: 8px 0 14px;
+  }
+  .cadeau-mots input {
+    margin-bottom: 14px;
+  }
+  .cadeau-fermer {
+    background: rgb(10 20 40 / 0.6);
+    border-radius: 50%;
+  }
+}
+@media (max-aspect-ratio: 85/100) {
+  #offrir {
+    left: 50%;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #cadeau {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.24s ease-in, transform 0.24s ease-in, display 0.24s allow-discrete, overlay 0.24s allow-discrete;
+  }
+  #cadeau[open] {
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.45s ease-out, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @starting-style {
+    #cadeau[open] {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+}

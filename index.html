@@ -23,6 +23,7 @@
       <div class="mots" data-cote="neige">
         <button id="decorer" type="button" aria-pressed="false"><span>Décorer</span></button>
         <fieldset id="palettes"><legend>La couleur des boules</legend></fieldset>
+        <button id="offrir" type="button" aria-haspopup="dialog">Offrir ce sapin</button>
         <button id="voeux" type="button" aria-haspopup="dialog" hidden><span>Vœux</span></button>
         <button id="traverser" type="button"><span>L’autre côté</span></button>
       </div>
@@ -57,6 +58,18 @@
           Dessiné avec <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a>.
           <a href="/licences.txt" target="_blank" rel="noopener">Toutes les licences</a>
         </footer>
+      </div>
+    </dialog>
+    <dialog id="cadeau" aria-labelledby="cadeau-titre">
+      <form method="dialog"><button class="cadeau-fermer" aria-label="Fermer"></button></form>
+      <canvas role="img" aria-label="Carte de Noël&nbsp;: la photo de votre sapin."></canvas>
+      <div class="cadeau-mots">
+        <h2 id="cadeau-titre">Offrir ce sapin</h2>
+        <p>Le lien emporte vos boules et leurs couleurs. À l’arrivée, le sapin est éteint&nbsp;: il n’y a plus qu’à l’allumer.</p>
+        <label for="prenom">Votre prénom</label>
+        <input id="prenom" type="text" autocomplete="given-name" autocapitalize="words" spellcheck="false" enterkeyhint="send" />
+        <button id="envoyer" type="button">Copier le lien</button>
+        <button id="garder" type="button" disabled>Garder la carte</button>
       </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

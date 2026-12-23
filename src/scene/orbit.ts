@@ -41,6 +41,13 @@ export class Orbit {
     if (time <= 0) this.follow(1);
   }
 
+  /** Prend la pose pour une photo. Renvoie de quoi revenir là où l'on était. */
+  pose(frame: Frame): () => void {
+    const { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path } = this;
+    Object.assign(this, frame, { zoom: 1, wantZoom: 1, spin: 0, lift: 0, path: null });
+    return () => Object.assign(this, { target, tall, wide, height, angle, zoom, wantZoom, spin, lift, path });
+  }
+
   /** Se prépare à passer de l'autre côté : l'œil descendra au ras de la glace, puis la traversera en faisant un demi-tour. */
   embark(to: Frame, way: number) {
     const { target, tall, wide, height } = this;
@@ -159,6 +166,8 @@ export const FRAMES = {
   tree: { target: 0.905, tall: 2.2, wide: 1.24, height: 0.8 },
   /** Le sapin allumé, avec un bon morceau de son reflet : la vue de repos. */
   rest: { target: 0.62, tall: 2.5, wide: 1.26, height: 0.92 },
+  /** La carte postale : tout le sapin, et assez de glace pour y écrire. */
+  postcard: { target: 0.86, tall: 2.24, wide: 1.26, height: 0.86 },
   /** De l'autre côté : le sapin vert, et beaucoup de ciel. */
   other: { target: 1.02, tall: 2.84, wide: 1.32, height: 0.84 },
 };
