@@ -232,7 +232,9 @@ void main(){ vec3 d=normalize(vD);
         vertex: 'in vec3 position; in vec2 uv; out vec2 u; out vec3 vP; void main(){ u=uv; vP=position; vec3 p=position; if(uMir<0.) p.y*=1.+uJ2.x*75.*below(); gl_Position=place(p); }',
         fragment: /* glsl */ `in vec2 u; in vec3 vP; uniform sampler2D uT; uniform float uLod; ${LIGHT}${SKY}
 void main(){ vec4 c=texture(uT,u,uLod*below()); if(c.a<.004) discard; vec3 e=c.rgb/c.a; e*=e; vec3 d=vP-uEye; e=mix(e*mix(vec3(1.),vec3(.10,.15,.13),uWorld),mix(HAZE,DEEP,uWorld),.55*exp(-abs(d.y)/length(d)*26.));
-  if(uMir<0.) e=mix(e,vec3(.0016,.0042,.0090)+e*vIce*.80,below()); oS=vec4(e*c.a,c.a); oG=vec4(0.); }`,
+  if(uMir<0.) e=mix(e,vec3(.0016,.0042,.0090)+e*vIce*.80,below()); oS=vec4(e*c.a,c.a); oG=vec4(0.);
+  // Le bord flou d'une cime laisse passer l'aurore : sa profondeur est celle du ciel.
+  gl_FragDepth=uMir>0.&&uSide>.5&&c.a<.45?.999995:gl_FragCoord.z; }`,
       });
     layers.forEach((layer, i) => {
       const g = ringGeometry(layer);

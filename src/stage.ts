@@ -4,6 +4,7 @@ import { densityFor, LEVELS, levelFor, partFor, PROBE, Watch, type Quality } fro
 import { cross, M, U } from './render/shared';
 import type { Attente } from './attente/attente';
 import { LAP } from './audio/score';
+import { Aurora } from './scene/aurora';
 import { Flakes } from './scene/flakes';
 import { Lueurs } from './scene/lueurs';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
@@ -53,6 +54,7 @@ export class Stage {
   readonly flakes = new Flakes(560);
   readonly powder = new Powder();
   readonly wishStars: WishStars;
+  readonly aurora: Aurora;
   sparkle!: Sparkle;
   hang!: Hang;
   tree!: Tree;
@@ -69,6 +71,7 @@ export class Stage {
   fall = 0;
   /** Monte de 0 à 1 quand plus rien ne bouge : la neige se met à scintiller. */
   private still = 0;
+  private drifting = false;
   private last = 0;
   private wave = 0;
   private watch = new Watch();
@@ -89,6 +92,7 @@ export class Stage {
     this.renderer.toneMapping = T.NoToneMapping;
     this.pipe = new Pipeline(this.renderer);
     this.wishStars = new WishStars(canvas, this.camera);
+    this.aurora = new Aurora(this.pipe.lit);
     // Un téléphone à court de mémoire peut reprendre la puce : on repart plus léger, là où le visiteur en était.
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -114,7 +118,7 @@ export class Stage {
     const { shadow, bare, real, mirror } = this.tree;
     this.sparkle = new Sparkle(this.tree.file.bulbs);
     const first = this.compile(shadow, bare);
-    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.powder.programs, this.wishStars.scene);
+    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.powder.programs, this.aurora.programs, this.wishStars.scene);
     await first;
     this.tree.bakeShadow(this.renderer, 2048);
     await span(0.5, 0.52)(1);
@@ -149,6 +153,7 @@ export class Stage {
     on('palette', (i) => this.story.change(() => this.dress(i)));
     on('dessous', (under) => {
       if (+under === this.story.side || get('passage') || get('phase') !== 'allume') return;
+      if (under) this.aurora.face(this.orbit.angle);
       this.orbit.embark(under ? FRAMES.other : FRAMES.rest, under ? 1 : -1);
       this.story.leave(this.calm.matches);
     });
@@ -397,6 +402,8 @@ export class Stage {
     set('pres', this.orbit.zoom > 1.2);
     this.aim();
     this.wishStars.update(dt, this.story.side, this.story.back);
+    this.aurora.update(dt, !!this.story.side && !get('passage'), this.calm.matches);
+    this.drifting = moving;
     this.hang.update(dt, get('outil') === 'decorer' && get('phase') === 'allume', this.camera, this.pipe, moving);
     const rests = get('phase') === 'allume' && !this.story.side && !get('passage') && !this.posing && !this.calm.matches && this.hang.still;
     this.powder.update(dt, rests ? () => this.hang.branch(this.camera) : null);
@@ -439,6 +446,9 @@ export class Stage {
     const { pipe, renderer, camera, story } = this;
     this.powder.bend(camera);
     if (this.posing) U.uBends.value = 0;
+    pipe.aim(camera);
+    const c = pipe.composite.uniforms;
+    [c.uAurora!.value, c.uSky!.value] = this.aurora.draw(renderer, pipe.outW, pipe.outH, this.drifting);
     pipe.show(this.time, camera);
     const spot = this.spot();
     const calling = get('phase') === 'ouverture';

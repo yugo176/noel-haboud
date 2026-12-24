@@ -161,15 +161,17 @@ void main(){ vec2 px=uPix*.25,u=gl_FragCoord.xy*uPix; vec3 c=vec3(0);
 
   readonly composite = pass(
     /* glsl */ `
-out vec4 o; uniform sampler2D a,b,q0,dz; uniform float t,E,uGlow,uStill,uMist,uSide,uOpen,uFar; uniform vec2 uNight; uniform vec2 uOut; ${NOISE}${LIT}${BEND}
+out vec4 o; uniform sampler2D a,b,q0,dz,uSky; uniform float t,E,uGlow,uStill,uMist,uSide,uOpen,uFar,uAurora; uniform vec2 uNight; uniform vec2 uOut; ${NOISE}${LIT}${BEND}
 /** Brume au ras du lac, entre le sapin et la forêt : elle glisse lentement, même quand rien d'autre ne bouge. */
 vec3 mist(vec2 u){ vec3 d=uRay0+uRayX*u.x+uRayY*u.y; float A=dot(d.xz,d.xz),B=dot(uCam.xz,d.xz),C=dot(uCam.xz,uCam.xz); vec3 P=uCam+d*(sqrt(max(0.,B*B-A*(C-150.)))-B)/A;
   if(P.y<-1.5||P.y>2.4) return vec3(0.); float z=6./(120.-119.95*textureLod(dz,u,0.).r),free=smoothstep(1.1,2.4,z-sqrt(C)); if(free<=0.) return vec3(0.);
   vec2 q=P.xz*.34+vec2(t*.034,P.y*.55-t*.011); float n=.62*n2(q)+.38*n2(q*2.7+vec2(-t*.05,3.)); float h=exp(-P.y*P.y*(P.y<0.?mix(4.,.75,uOpen):.75));
   return mix(vec3(.40,.66,1.20),vec3(.06,.17,.24),P.y<0.?uFar:uSide)*uMist*smoothstep(.34,.82,n)*h*free; }
 ${DEVELOP}
+/** L'aurore, partout où rien ne la cache. Quatre mesures, pour que les aiguilles passent devant sans crénelage. */
+vec3 aurora(vec2 u){ vec3 c=texture(uSky,u).rgb; if(c.g<.0008) return vec3(0.); float free=0.; for(int i=0;i<4;i++) free+=step(.99999,textureLod(dz,u+(vec2(i&1,i>>1)*1.4-.7)/vec2(textureSize(dz,0)),0.).r); return c*free*.25*uAurora; }
 void main(){
-  vec2 u=gl_FragCoord.xy/uOut; if(uBends>0) u.y-=bend(u,uOut.x/uOut.y); vec3 s=texture(a,u).rgb+mist(u); vec3 g=lit(texture(b,u),u);
+  vec2 u=gl_FragCoord.xy/uOut; if(uBends>0) u.y-=bend(u,uOut.x/uOut.y); vec3 s=texture(a,u).rgb+mist(u); if(uAurora>0.) s+=aurora(u); vec3 g=lit(texture(b,u),u);
   // La nuit reste en retrait : la vraie lumière est sous la glace, puis dans le sapin.
   vec3 col=s*mix(uNight.x,uNight.y,smoothstep(.3,2.9,uFront))+g; col+=texture(q0,u).rgb*uGlow;
   // Au repos, quelques cristaux de neige s'allument et s'éteignent.
@@ -178,7 +180,7 @@ void main(){
   col=develop(col,u,E);
   float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); o=vec4(col+(n-.5)/255.,1.);
 }`,
-    { a: tex(), b: tex(), q0: tex(), dz: tex(), t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uMist: { value: 0.05 }, uSide: U.uSide, uOpen: U.uOpen, uFar: FAR.uWorld, uNight: { value: new T.Vector2(0.78, 0.76) }, uOut: { value: new T.Vector2() }, uBend: U.uBend, uBends: U.uBends, ...this.lit },
+    { a: tex(), b: tex(), q0: tex(), dz: tex(), uSky: tex(), uAurora: { value: 0 }, t: { value: 0 }, E: { value: 1.6 }, uGlow: { value: 1 }, uStill: { value: 0 }, uMist: { value: 0.05 }, uSide: U.uSide, uOpen: U.uOpen, uFar: FAR.uWorld, uNight: { value: new T.Vector2(0.78, 0.76) }, uOut: { value: new T.Vector2() }, uBend: U.uBend, uBends: U.uBends, ...this.lit },
   );
 
   constructor(private r: T.WebGLRenderer) {
@@ -423,6 +425,11 @@ void main(){
     c.dz!.value = this.depth;
     c.t!.value = time;
     this.draw(this.composite, null);
+  }
+
+  /** Rayons de l'image, pour ce qui se dessine avant elle. */
+  aim(camera: T.PerspectiveCamera) {
+    this.rays(camera);
   }
 
   private rays(camera: T.PerspectiveCamera) {
