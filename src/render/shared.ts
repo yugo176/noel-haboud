@@ -83,7 +83,8 @@ export const U = {
 
 /** De combien une branche qui se balance déplace ce point de l'image. */
 export const BEND = /* glsl */ `uniform vec4 uBend[${BENDS}]; uniform int uBends;
-float bend(vec2 u,float aspect){ float w=0.; for(int i=0;i<${BENDS};i++){ if(i>=uBends) break; vec2 d=(u-uBend[i].xy)*vec2(aspect,1.)/uBend[i].z; w+=uBend[i].w*exp(-dot(d,d)); } return w; }
+// Nul au bord de l'image : il n'y a rien à montrer au-delà.
+float bend(vec2 u,float aspect){ float w=0.; for(int i=0;i<${BENDS};i++){ if(i>=uBends) break; vec2 d=(u-uBend[i].xy)*vec2(aspect,1.)/uBend[i].z; w+=uBend[i].w*exp(-dot(d,d)); } return w*smoothstep(0.,.08,u.y)*smoothstep(1.,.92,u.y); }
 `;
 
 /** Les mêmes, pour ce qui se trouve sous la glace. */

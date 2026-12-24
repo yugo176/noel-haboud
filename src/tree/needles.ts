@@ -101,6 +101,8 @@ void main(){
   float back=pow(max(0.,dot(-V,uMoonL)),2.)*(1.-white);
   vec3 S=alb*(uAmb*(.42+.58*N.y*.5+.29)*(.10+1.05*sky)+uMoonC*sh*(m*m*.95*(.35+.65*sn)+back*.75));
   vec3 H=normalize(uMoonL+V); float th=dot(T_,H); S+=uMoonC*sh*pow(max(0.,1.-th*th),40.)*.018*sky;
+  // De l'autre côté, le ciel vert dessine le bout des branches que les ampoules n'éclairent pas.
+  if(uSide>.5&&uMir>0.) S+=mix(alb,vec3(.10,.13,.10),.35)*vec3(.16,.46,.34)*(1.-uOpen)*(.25+.75*sky)*(.45+.55*N.y)*smoothstep(.10,.60,see);
   vec4 L=warmAt(P); float nl=.5+.5*dot(N,L.yzw/max(L.x,1e-3));
   vec3 galb=mix(leaf*vec3(1.2,1.52,.95),alb,.4*white); // le givre éteint le vert : la lumière chaude le traverse
   vG=galb*uWarm*toneAt(P)*L.x*(.25+.75*nl)*uK*(.30+.70*see);
