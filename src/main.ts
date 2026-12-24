@@ -25,6 +25,8 @@ export async function start(wait: Attente) {
       sound.chime(0, 0.22);
     };
     stage.onCross = () => sound.pierce(0.45);
+    // Une étoile filante : la plus aiguë des notes, tout bas.
+    on('filante', (count) => count && sound.chime(1, 0.15));
     // Chaque vœu a sa note : la même à chaque lecture.
     on('voeu', (wish) => wish && sound.chime(([...wish.id].reduce((n, c) => n + c.charCodeAt(0), 0) % 8) / 8, 0.18));
     // Un navigateur n'accepte le son qu'à la fin d'un geste. Après un long appui, certains iPhone refusent pointerup et acceptent touchend.

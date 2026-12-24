@@ -11,7 +11,7 @@ const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}
 /** Les trois mots posés sur la glace une fois le sapin allumé. Renvoie le panneau des vœux. */
 export function words() {
   const { body } = document;
-  const [decorate, wish, cross, back] = [button('decorer'), button('voeux'), button('traverser'), button('revenir')];
+  const [decorate, wish, cross, back, ask] = [button('decorer'), button('voeux'), button('traverser'), button('revenir'), button('souhaiter')];
   const panel = new WishPanel(body, (sent) => set('confie', sent));
   let rested = false;
   let leaving = false;
@@ -19,7 +19,7 @@ export function words() {
   let timer = 0;
 
   // Chaque mot a son reflet, que la feuille de style dessine sous lui.
-  for (const b of [decorate, wish, cross, back]) b.dataset.mot = b.textContent;
+  for (const b of [decorate, wish, cross, back, ask]) b.dataset.mot = b.textContent;
 
   /** Ceux de la neige, celui de l'autre côté, ou aucun. */
   const place = () => {
@@ -55,6 +55,7 @@ export function words() {
     set('outil', null);
     panel.open(wish);
   });
+  ask.addEventListener('click', () => (panel.writing ? panel.close() : panel.open(ask)));
   cross.addEventListener('click', () => go(true));
   back.addEventListener('click', () => go(false));
 
@@ -77,14 +78,22 @@ export function words() {
     decorate.setAttribute('aria-pressed', String(tool === 'decorer'));
     body.toggleAttribute('data-decor', tool === 'decorer');
   });
+  /** Un mot de plus dans la rangée : s'il arrive après les autres, son voisin lui fait doucement de la place. */
+  const join = (word: HTMLElement, next: HTMLElement, there: boolean) => {
+    const from = next.offsetLeft;
+    word.hidden = false;
+    if (there && !calm.matches) next.animate({ translate: [`${from - next.offsetLeft}px`, '0px'] }, { duration: 1100, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+  };
+  // Une étoile filante passe : on peut faire un vœu sans revenir à la neige. Si le lac ne prend plus de vœux, on le fait en silence.
+  on('filante', (count) => {
+    if (count && ask.hidden && !wish.hidden) join(ask, back, body.dataset.mots === 'glace');
+  });
   watchWishes(({ open }) => {
     const there = body.dataset.mots === 'neige';
     // Un silence du lac n'emporte pas un mot qu'on a sous les yeux : le panneau saura le dire.
     if (wish.hidden === !open || (there && !open)) return;
-    const from = cross.offsetLeft;
-    wish.hidden = !open;
-    // S'il arrive après les autres, son voisin lui fait doucement de la place.
-    if (there && !calm.matches) cross.animate({ translate: [`${from - cross.offsetLeft}px`, '0px'] }, { duration: 1100, easing: 'cubic-bezier(.45, 0, .2, 1)' });
+    if (open) join(wish, cross, there);
+    else wish.hidden = true;
   });
   palettes(document.querySelector('#palettes')!);
   return panel;

@@ -6,9 +6,11 @@ const AFTER = 3000; // et après le tour du sapin, qui les a fait attendre
 const finger = matchMedia('(pointer: coarse)');
 
 /** Secondes pendant lesquelles on montre encore les phrases de passage. À zéro, le visiteur sait : on ne le lui redit pas. */
-const left = { voeux: 14, dessous: 8, offert: 9 };
+const left = { voeux: 14, dessous: 8, offert: 9, filante: 0 };
 /** Il a déjà accroché trois boules : il sait faire. */
 let skilled = false;
+/** Il a déjà confié un vœu : on ne l'y invite plus. */
+let wished = false;
 
 /**
  * Une phrase, et le compte où elle puise si elle ne doit pas s'attarder.
@@ -30,6 +32,7 @@ function line(settled: boolean): Line {
   }
   if (phase !== 'allume' || get('passage') || get('tour')) return [''];
   const wishes = get('voeux').length > 0;
+  if (get('dessous') && left.filante) return ['Une étoile filante…\nFaites un vœu.', 'filante'];
   if (get('dessous')) return left.dessous ? [wishes ? 'D’ici, les vœux sont des étoiles.\nTouchez-en une.' : 'De ce côté, il n’a jamais neigé.', 'dessous'] : [''];
   if (get('seul')) return [touch ? 'Posez le doigt sur la glace\npour l’allumer vous-\u2060même.' : 'Appuyez sur la glace\npour l’allumer vous-\u2060même.'];
   if (get('outil') === 'decorer') {
@@ -111,6 +114,19 @@ export function hint(say: HTMLElement) {
   // Chaque passage de l'autre côté mérite à nouveau sa phrase.
   on('dessous', () => {
     left.dessous = 8;
+    left.filante = 0;
+    refresh();
+  });
+  on('filante', (count) => {
+    if (!count || wished) return;
+    left.filante = 8;
+    left.dessous = 0;
+    refresh();
+  });
+  on('confie', (wish) => {
+    if (!wish) return;
+    wished = true;
+    left.filante = 0;
     refresh();
   });
   for (const key of ['seul', 'outil', 'passage', 'voeux'] as const) on(key, refresh);

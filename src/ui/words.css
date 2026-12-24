@@ -72,7 +72,8 @@ body {
 [data-mots=''] .mots > button {
   pointer-events: none; /* un mot qui s'en va ne se laisse plus toucher */
 }
-#revenir {
+#revenir,
+#souhaiter {
   --lettres: var(--or);
   --reflet: var(--givre);
 }
@@ -105,11 +106,11 @@ body {
 }
 /* Doré aussi tant que dure ce qu'il a ouvert. */
 .mots > button:is(:active, [aria-pressed='true']) span,
-body:has(.voeu-ouvert) #voeux span {
+body:has(.voeu-ouvert) :is(#voeux, #souhaiter) span {
   background-position: 0 100%;
 }
 .mots > button:is(:active, [aria-pressed='true'])::after,
-body:has(.voeu-ouvert) #voeux::after {
+body:has(.voeu-ouvert) :is(#voeux, #souhaiter)::after {
   opacity: 1;
 }
 @media (hover: hover) {
@@ -439,7 +440,11 @@ body:has(#carte[open]) .mots {
     margin: 0 auto;
   }
   .mots[data-cote='glace'] {
+    --corps: clamp(14px, 4.8vw, 34px); /* deux mots plus longs : ils doivent tenir côte à côte */
     justify-content: center;
+  }
+  .mots[data-cote='glace']:has(#souhaiter:not([hidden])) {
+    justify-content: space-between;
   }
   #palettes {
     right: 0;

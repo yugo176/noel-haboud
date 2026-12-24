@@ -9,6 +9,7 @@ import { Flakes } from './scene/flakes';
 import { Lueurs } from './scene/lueurs';
 import { FRAMES, opening, Orbit, reveal } from './scene/orbit';
 import { forest } from './scene/panorama';
+import { Meteor } from './scene/meteor';
 import { WishStars } from './scene/wishStars';
 import { World } from './scene/world';
 import type { Gift } from './gift';
@@ -55,6 +56,7 @@ export class Stage {
   readonly powder = new Powder();
   readonly wishStars: WishStars;
   readonly aurora: Aurora;
+  readonly meteor: Meteor;
   sparkle!: Sparkle;
   hang!: Hang;
   tree!: Tree;
@@ -93,6 +95,7 @@ export class Stage {
     this.pipe = new Pipeline(this.renderer);
     this.wishStars = new WishStars(canvas, this.camera);
     this.aurora = new Aurora(this.pipe.lit);
+    this.meteor = new Meteor(this.camera);
     // Un téléphone à court de mémoire peut reprendre la puce : on repart plus léger, là où le visiteur en était.
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -118,7 +121,7 @@ export class Stage {
     const { shadow, bare, real, mirror } = this.tree;
     this.sparkle = new Sparkle(this.tree.file.bulbs);
     const first = this.compile(shadow, bare);
-    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.powder.programs, this.aurora.programs, this.wishStars.scene);
+    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.powder.programs, this.aurora.programs, this.meteor.scene, this.wishStars.scene);
     await first;
     this.tree.bakeShadow(this.renderer, 2048);
     await span(0.5, 0.52)(1);
@@ -403,6 +406,7 @@ export class Stage {
     this.aim();
     this.wishStars.update(dt, this.story.side, this.story.back);
     this.aurora.update(dt, !!this.story.side && !get('passage'), this.calm.matches);
+    this.meteor.update(dt, !!this.story.side && !get('passage') && !this.calm.matches, !get('voeu') && !get('pres') && !this.posing);
     this.drifting = moving;
     this.hang.update(dt, get('outil') === 'decorer' && get('phase') === 'allume', this.camera, this.pipe, moving);
     const rests = get('phase') === 'allume' && !this.story.side && !get('passage') && !this.posing && !this.calm.matches && this.hang.still;
@@ -455,6 +459,7 @@ export class Stage {
     if (calling) this.crack.invite(spot.x, spot.z);
     this.crack.answer(story.since, this.world.pattern);
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
+    this.meteor.draw(renderer, pipe.depth, pipe.outW, pipe.outH);
     this.wishStars.draw(renderer, pipe.depth, pipe.outW, pipe.outH, story.open);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
     if (!this.posing) {
