@@ -16,6 +16,7 @@ import { Crack } from './story/crack';
 import { Story } from './story/story';
 import { Hang } from './tree/hang';
 import { PALETTES } from './tree/palettes';
+import { Powder } from './tree/powder';
 import { toneVolume } from './tree/tones';
 import { Sparkle } from './tree/sparkle';
 import { Tree } from './tree/tree';
@@ -50,6 +51,7 @@ export class Stage {
   readonly story = new Story();
   readonly crack = new Crack();
   readonly flakes = new Flakes(560);
+  readonly powder = new Powder();
   readonly wishStars: WishStars;
   sparkle!: Sparkle;
   hang!: Hang;
@@ -112,7 +114,7 @@ export class Stage {
     const { shadow, bare, real, mirror } = this.tree;
     this.sparkle = new Sparkle(this.tree.file.bulbs);
     const first = this.compile(shadow, bare);
-    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.wishStars.scene);
+    const later = this.compile(real, mirror, this.pipe.programs, this.sparkle.scene, this.crack.scene, this.flakes.scene, this.powder.programs, this.wishStars.scene);
     await first;
     this.tree.bakeShadow(this.renderer, 2048);
     await span(0.5, 0.52)(1);
@@ -120,6 +122,7 @@ export class Stage {
     const layers = await forest(this.renderer, this.tree, big, span(0.52, 0.76));
     this.world = await World.create(this.renderer, layers, Math.min(3072, big), span(0.76, 0.86));
     this.hang = new Hang(this.tree.baubles, this.tree.file, PALETTES[0]!, this.world.pattern, this.pipe);
+    this.hang.onShake = (hook, snow, push) => this.powder.shake(hook, snow, push);
     // Le vrai sapin d'abord : ce qu'il cache n'est pas calculé.
     // La première tranche contient tout ce qui a une profondeur : les flocons et la brume s'y mesurent.
     this.parts = [[this.tree.real, this.world.back], [this.world.under, this.tree.mirror, this.world.ice]];
@@ -395,6 +398,8 @@ export class Stage {
     this.aim();
     this.wishStars.update(dt, this.story.side, this.story.back);
     this.hang.update(dt, get('outil') === 'decorer' && get('phase') === 'allume', this.camera, this.pipe, moving);
+    const rests = get('phase') === 'allume' && !this.story.side && !get('passage') && !this.posing && !this.calm.matches && this.hang.still;
+    this.powder.update(dt, rests ? () => this.hang.branch(this.camera) : null);
     // Avant de dessiner : un changement de taille efface l'écran.
     this.choose(this.watch.tick(gap, moving, this.level));
     let fresh = false;
@@ -432,6 +437,8 @@ export class Stage {
 
   show() {
     const { pipe, renderer, camera, story } = this;
+    this.powder.bend(camera);
+    if (this.posing) U.uBends.value = 0;
     pipe.show(this.time, camera);
     const spot = this.spot();
     const calling = get('phase') === 'ouverture';
@@ -440,7 +447,10 @@ export class Stage {
     this.crack.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.grow, story.gold, [this.wave, calling ? 1 : 0]);
     this.wishStars.draw(renderer, pipe.depth, pipe.outW, pipe.outH, story.open);
     this.sparkle.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, this.time, story.front, story.depth, story.spark);
-    if (!this.posing) this.hang.draw(renderer, camera, pipe, this.time);
+    if (!this.posing) {
+      this.powder.draw(renderer, camera, pipe);
+      this.hang.draw(renderer, camera, pipe, this.time);
+    }
     this.flakes.material.uniforms.uFall!.value = this.fall;
     this.flakes.draw(renderer, camera, pipe.depth, pipe.outW, pipe.outH, story.front, this.orbit.angle);
     // Après les flocons : une lumière brille au travers.

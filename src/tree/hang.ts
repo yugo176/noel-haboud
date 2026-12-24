@@ -7,6 +7,7 @@ import { Cover } from './cover';
 import type { TreeFile } from './data';
 import type { Hung } from '../gift';
 import type { Palette } from './palettes';
+import { sway } from './powder';
 
 /** Durées, en secondes : sous la glace, dans l'air, puis le balancement au bout de la branche. */
 const TIME = { under: 0.8, air: 1.35, swing: 2.4, fade: 0.3, fall: 0.95, sink: 0.7 };
@@ -14,7 +15,7 @@ const TIME = { under: 0.8, air: 1.35, swing: 2.4, fade: 0.3, fall: 0.95, sink: 0
 const WAITING: [side: number, out: number][] = [[-0.52, 2.72], [0.56, 3.3], [0.79, 2.68], [1, 3.12], [0.4, 4], [0.8, 4.1]];
 /** Sur un écran en hauteur : près de l'îlot, au-dessus de la rangée des palettes. */
 const WAITING_HIGH: typeof WAITING = [[-0.66, 2.62], [0.7, 2.9], [-0.85, 2.92], [0.87, 2.6]];
-const DUST = 66;
+const DUST = 50;
 const ICE = 29; // taille de l'image de la glace, en mètres
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -62,6 +63,8 @@ interface Idle {
 export class Hang {
   /** Prévenue quand une boule sort du lac, y retombe ou touche sa branche : à gauche (-1) ou à droite (1) de l'image, et sa hauteur dans le sapin, de 0 à 1. */
   onSound: (what: 'sort' | 'retombe' | 'branche', pan: number, high: number) => void = () => {};
+  /** Prévenue quand une branche bouge : quantité de neige qui en tombe, et élan, vers le bas (-) ou vers le haut. */
+  onShake: (hook: T.Vector3, snow: number, push: number) => void = () => {};
   /** Places prises par le visiteur. */
   readonly mine = new Set<number>();
   private trips: Trip[] = [];
@@ -145,7 +148,7 @@ void main(){
     g.setIndex([0, 1, 2, 1, 3, 2]);
     this.ball = new T.Mesh(g, ball);
 
-    // Poussière d'or derrière elle, éclats de glace, neige que la branche laisse tomber.
+    // Poussière d'or derrière elle, éclats de glace.
     const bits = new T.InstancedBufferGeometry();
     bits.setAttribute('aQ', g.getAttribute('aQ'));
     bits.setIndex(g.index);
@@ -156,7 +159,7 @@ void main(){
     const dust = material({
       uniforms: shared,
       params: over,
-      vertex: /* glsl */ `in vec2 aQ; in vec4 aR; uniform vec3 uPath[4],uHook,uWhen,uSeed,uTone; uniform vec4 uB; uniform float uPx,uHome,uK; uniform highp sampler3D uL; out vec2 q; flat out vec4 vC; flat out float vZ;
+      vertex: /* glsl */ `in vec2 aQ; in vec4 aR; uniform vec3 uPath[4],uHook,uWhen,uSeed,uTone; uniform vec4 uB; uniform float uPx,uHome; out vec2 q; flat out vec4 vC; flat out float vZ;
 vec3 way(float t){ float u=1.-t; return uPath[0]*u*u*u+uPath[1]*3.*u*u*t+uPath[2]*3.*u*t*t+uPath[3]*t*t*t; }
 void main(){ q=aQ; vIce=1.; gl_Position=vec4(2.,2.,2.,1.); vC=vec4(0.); vZ=0.; vec4 r=fract(aR+uSeed.xyzx*vec4(7.3,3.1,5.7,1.9)); vec3 P; float size,a; vec3 col; float turn=r.w*6.283;
   if(gl_InstanceID<36){ // poussière
@@ -165,10 +168,7 @@ void main(){ q=aQ; vIce=1.; gl_Position=vec4(2.,2.,2.,1.); vC=vec4(0.); vZ=0.; v
   } else if(gl_InstanceID<50){ // éclats de glace
     float t=uWhen.x; if(t<0.||t>1.1) return; vec3 v=vec3(cos(turn)*(.18+.45*r.x),.75+1.05*r.y,sin(turn)*(.18+.45*r.x)); P=uPath[0]+v*t-vec3(0.,1.9*t*t,0.); if(P.y<0.) return; float flash=.35+.9*pow(.5+.5*sin(t*(14.+20.*r.z)+turn),6.);
     a=smoothstep(1.1,.5,t)*flash; size=mix(.006,.016,r.z*r.z); col=mix(vec3(.62,.80,1.),vec3(1.,.82,.55),step(.6,r.w));
-  } else { // neige
-    float t=uWhen.y-r.y*.25; if(t<0.||t>1.5) return; P=uHook+vec3((r.x-.5)*.17,(r.z-.5)*.05,(r.w-.5)*.17)+vec3(sin(turn)*.05*t,-(.35*t+.75*t*t)*mix(.7,1.2,r.w),cos(turn)*.05*t);
-    a=smoothstep(0.,.06,t)*smoothstep(1.5,.6,t)*.85; size=mix(.0035,.011,r.z*r.z*r.z); vec4 l=textureLod(uL,(P-vec3(-1.5,-.1,-1.5))/vec3(3.,3.2,3.),0.); col=vec3(.40,.50,.72)*.9+vec3(1.,.62,.30)*uTone*min(l.x*uK*1.6,1.5);
-  }
+  } else return;
   vec3 E=uEye-P; float d=length(E),rp=max(size,uPx*d*.75); a*=size*size/(rp*rp); vec3 V=E/d,X=normalize(cross(vec3(0,1,0),V)),Y=cross(V,X); vC=vec4(col,a);
   gl_Position=uVP*vec4(P+(X*aQ.x+Y*aQ.y)*rp,1.); vZ=gl_Position.z/gl_Position.w*.5+.5; }`,
       fragment: /* glsl */ `in vec2 q; flat in vec4 vC; flat in float vZ; uniform highp sampler2D uDepth; uniform vec2 uOut;
@@ -237,6 +237,17 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
       }
     }
     return best;
+  }
+
+  /** Une branche au hasard, bien en vue. */
+  branch(camera: T.PerspectiveCamera): T.Vector3 | null {
+    const { hooks } = this.set;
+    for (let k = 0; k < 12; k++) {
+      const i = Math.floor(Math.random() * hooks.length);
+      const [x, y, z, r] = hooks[i]!;
+      if (this.gap(i, 0, 0, camera) < Infinity && this.cover.seen(x, y - r * DROP, z, r, camera.position) > 0.6) return V(x, y, z);
+    }
+    return null;
   }
 
   /** Boule du visiteur sous le doigt. reach : distance acceptée, en demi-hauteurs d'image. */
@@ -329,6 +340,7 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
     const out = V(x, 0, z).normalize().lerp(e, 0.5).normalize();
     const path: Path = [hole, hole.clone().add(V(0, 0.5 * y, 0)).addScaledVector(e, -0.15), rest.clone().addScaledVector(out, 0.5), rest];
     this.mine.delete(slot);
+    this.onShake(V(x, y, z), 0.7, 0.8);
     this.set.show(slot, 'real', false);
     this.set.show(slot, 'mirror', false);
     this.redraw(rest, r, pipe);
@@ -399,6 +411,8 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
     }
     if (!t.landed && t.t >= TIME.under + TIME.air) {
       t.landed = true;
+      // Sans mouvement demandé, la boule est déjà en place : rien ne tombe.
+      if (t.t < TIME.under + TIME.air + 0.5) this.onShake(t.hook, 1, -1);
       this.onSound('branche', clamp(this.point.copy(t.hook).project(camera).x / 2 + 0.5) * 1.2 - 0.6, clamp((t.hook.y - 0.3) / 2));
       this.set.show(t.slot, 'mirror', true);
       pipe.refresh(this.point.set(t.hook.x, t.radius * DROP - t.hook.y, t.hook.z), t.radius * 1.6 + 0.05, 5, 16);
@@ -446,6 +460,7 @@ void main(){ float t=uWhen.x,r=length(q)*.75; if(t<0.||t>1.7||r>.75||textureLod(
       if (after > 0) {
         u.uUp.value.set(-t.lean.x * Math.sin(swing), Math.cos(swing), -t.lean.z * Math.sin(swing));
         p.copy(t.hook).addScaledVector(u.uUp.value, -t.radius * DROP);
+        p.y += sway(after, -1);
       } else if (air > 0) {
         // En vol, elle penche vers là où elle va ; juste avant d'arriver, elle prend l'élan du balancement.
         const lead = 0.42 * Math.cos(-0.6) * ease(air);

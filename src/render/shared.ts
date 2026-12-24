@@ -40,6 +40,9 @@ function grain(): T.Data3DTexture {
   return t;
 }
 
+/** Branches qui se balancent en même temps, au plus. */
+export const BENDS = 3;
+
 /** Valeurs communes à tous les objets : une seule mise à jour par image. */
 export const U = {
   uVP: { value: new T.Matrix4() },
@@ -73,7 +76,15 @@ export const U = {
   uHue: { value: null as T.Data3DTexture | null },
   /** Teinte de ce qui est peint par-dessus l'image finie : éclats, fissures, poussière. Comparée à l'or. */
   uTone: { value: new T.Vector3(1, 1, 1) },
+  /** Branches qui se balancent : place dans l'image, étendue, puis élan vers le haut, comptés en hauteurs d'image. */
+  uBend: { value: Array.from({ length: BENDS }, () => new T.Vector4()) },
+  uBends: { value: 0 },
 };
+
+/** De combien une branche qui se balance déplace ce point de l'image. */
+export const BEND = /* glsl */ `uniform vec4 uBend[${BENDS}]; uniform int uBends;
+float bend(vec2 u,float aspect){ float w=0.; for(int i=0;i<${BENDS};i++){ if(i>=uBends) break; vec2 d=(u-uBend[i].xy)*vec2(aspect,1.)/uBend[i].z; w+=uBend[i].w*exp(-dot(d,d)); } return w; }
+`;
 
 /** Les mêmes, pour ce qui se trouve sous la glace. */
 export const M = {
